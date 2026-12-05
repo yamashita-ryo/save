@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GBCセーブ管理</title>
+  <meta name="theme-color" content="#2f6b4f">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="GBCセーブ">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>GBCセーブ管理</h1>
+    <p class="sub">セーブと時計（RTC）を、この端末の中で管理します。ROMは外部に送信されません。</p>
+  </header>
+
+  <main>
+    <div id="banner" class="banner hidden" role="status"></div>
+
+    <section class="card">
+      <h2>ゲーム</h2>
+      <ul id="games" class="games"></ul>
+      <div class="actions">
+        <label class="btn primary">ROMを追加<input id="rom-input" type="file" hidden></label>
+      </div>
+    </section>
+
+    <section id="detail" class="card hidden"></section>
+
+    <section class="card">
+      <h2>全体バックアップ</h2>
+      <p class="sub">全ゲームのセーブと時計を1つのファイルにまとめます（ROMは含みません）。機種変更や、ブラウザのデータが消えたときの復元用です。</p>
+      <div class="actions">
+        <button id="backup-export" class="btn">全部まとめて書き出す</button>
+        <label class="btn">バックアップから復元<input id="backup-import" type="file" accept=".json,application/json" hidden></label>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p id="persist"></p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
