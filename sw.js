@@ -2,7 +2,7 @@
 // セーブやROMはIndexedDBにあり、ここでは扱わない。
 // ファイルを更新したら CACHE のバージョンを上げること。
 
-const CACHE = 'gbc-save-v1';
+const CACHE = 'gbc-save-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,17 @@ const ASSETS = [
   './js/sav.js',
   './js/backup.js',
   './js/share.js',
+  './js/play.js',
+  './js/input.js',
+  './js/audio.js',
+  './js/audio-worklet.js',
+  './js/savesync.js',
+  './js/core/gameboy.js',
+  './js/core/bus.js',
+  './js/core/cpu.js',
+  './js/core/ppu.js',
+  './js/core/apu.js',
+  './js/core/cart.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-180.png',
