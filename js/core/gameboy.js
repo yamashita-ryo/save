@@ -43,6 +43,10 @@ export class GameBoy {
     while (!ppu.frameDone && bus.cycles < limit) this.cpu.step();
   }
 
+  // 生成済みの音声を out（Float32Array、L,R交互）へ取り出し、書いたフレーム数を返す
+  drainAudio(out) { return this.bus.apu.drain(out); }
+  setAudioRate(rate) { this.bus.apu.setRate(rate); }
+
   get framebuffer() { return this.bus.ppu.framebuffer; }
   get sramDirty() { return this.bus.cart.ramDirty; }
   getSram() { return this.bus.cart.ram; }

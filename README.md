@@ -94,15 +94,18 @@ await db.commitSave(
 
 ## エミュレーターコア（開発中）
 
-`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M3（PPU）まで。
+`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M4（APU・音声出力）まで。
 
 ```
 js/core/cpu.js       LR35902（全命令、割り込み、EI遅延、HALTバグ）
 js/core/bus.js       メモリマップ、タイマー(DIV/TIMA)、シリアル、時間の進行
 js/core/cart.js      ヘッダ解析、ROMのみ/MBC1/MBC3(+RTC、実時間で進行)/MBC5
 js/core/ppu.js       PPU（モード遷移、STAT/LYC、BG/ウィンドウ/スプライト、CGB属性とパレット）
+js/core/apu.js       APU（4ch、フレームシーケンサ、区間平均でリサンプル、ハイパス、リングバッファ）
 js/core/gameboy.js   公開インターフェース
-tests/emu.mjs        Blarggテストの合否判定（node tests/emu.mjs。ROMが必要）
+js/audio.js          音声出力（AudioContext + AudioWorklet。最初のタップで start()）
+js/audio-worklet.js  AudioWorklet本体とリングバッファ（GbRing）
+tests/emu.mjs        Blarggテスト（cpu_instrs, instr_timing, cgb_sound, dmg_sound）の合否判定（node tests/emu.mjs。ROMが必要）
 tests/acid2.mjs      dmg-acid2 / cgb-acid2 を公式参照画像と画素単位で比較（出力は tests/out/）
 tests/bench.mjs      速度計測（GOLD_ROM指定でも測れる）
 tests/shot.mjs       GOLD_ROMを実行してスクリーンショットを tests/out/ に出す
@@ -131,9 +134,15 @@ curl -fsSL -o tests/roms/acid2/ref-cgb.png https://raw.githubusercontent.com/mat
 node tests/acid2.mjs
 ```
 
-### 既知の未対応・推測（M3時点）
+### 既知の未対応・推測（M4時点）
 
-- APU、画面・操作、セーブ連携は未実装
+- 画面・操作、セーブ連携は未実装（M5・M6）。`js/audio.js` はまだ画面から呼ばれていない
+- APU: エンベロープのゾンビモード、波形チャンネルのトリガー直後の細かい遅延は未再現。
+  DMGの波形RAMアクセス（読み出し直後の2クロックだけ読める）は未再現のため、dmg_soundの
+  09/10/12の3本は既知の未対応（cgb_soundは12本すべて合格。対象機はCGB）
+- AudioWorklet未対応のブラウザでは音が出ない（無音で続行する想定）。iOSのサイレントスイッチは
+  `navigator.audioSession.type='playback'`（iOS 16.4以降）で回避するが、実機未確認
+- 音のミキシングは線形和、出力は区間平均なので、高音域に軽いエイリアシングが残る可能性がある（耳での確認は未実施）
 - PPUの近似: モード3の長さ（172+SCX&7+ウィンドウ6+スプライト毎6）、LCD点灯直後のライン、ライン内でのレジスタ変更は未反映（ライン単位で描画）、
   STAT書き込み時の偽割り込み・ライン144のOAM STAT・OAMバグは未再現、LY=153の「0に見える」タイミングは近似
 - DMG互換モード（CGB上のCGBフラグ無しROM）はブートROMの自動配色を使わず、灰色4階調
@@ -142,4 +151,5 @@ node tests/acid2.mjs
 - OAM DMA中のバス競合は近似（HRAM/IO以外は読み0xFF・書き無視）
 - HDMAはモード3終了ごとに1ブロック。倍速切替の停止期間(2050 M-cycle)とDIVのリセットは実機照合なし
 - MBC3: 0x08-0x0C以外のレジスタ選択時は0xFF（推測）。MBC2/MBC1マルチカート/HuC等は未対応
-- 速度計測（開発機のNode）: cpu_instrs約31倍速、cgb-acid2約54倍速。スマホ実機は未計測
+- 速度計測（開発機のNode、`node tests/bench.mjs`）: 計測のたびに2倍以上ぶれる環境だった。
+  同じ条件でAPU追加前が cpu_instrs 11倍速 / cgb-acid2 20倍速、追加後が 9倍速 / 12倍速。スマホ実機は未計測

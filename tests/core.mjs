@@ -1,6 +1,7 @@
 // コアの単体テスト（ROM不要。合成ROMで検証する）。node tests/core.mjs
 import { GameBoy } from '../js/core/gameboy.js';
 import { newRtc } from '../js/rtc.js';
+import { GbRing } from '../js/audio-worklet.js';
 
 let pass = 0, fail = 0;
 const t = (name, fn) => {
@@ -277,6 +278,72 @@ t('PPU: スプライトの優先（BG優先ビット）と10個制限', () => {
   eq(c.ppu.fb32[9 * 8], 0xff000000, '10個目まで表示'); eq(c.ppu.fb32[10 * 8], 0xffffffff, '11個目は非表示');
 });
 
+
+
+// --- APU ---
+const apuGb = () => { const gb = mk({ type: 0 }); gb.setAudioRate(48000); return gb; };
+const gen = (gb, mcycles) => { const b = gb.bus; for (let i = 0; i < mcycles; i++) b.tick(); const o = new Float32Array(200000); const n = gb.drainAudio(o); return { o, n }; };
+t('APU: 出力フレーム数 = 経過クロック / (4194304/レート)', () => {
+  const gb = apuGb(); gb.drainAudio(new Float32Array(1e5));
+  const { n } = gen(gb, 1048576 / 4 * 1); // 約0.25秒
+  eq(Math.abs(n - 12000) <= 2, true, 'n=' + n);
+});
+t('APU: 方形波ch2の周波数（freq=1024 → 128Hz）', () => {
+  const gb = apuGb(); const b = gb.bus;
+  b.write(0xff26, 0x80); b.write(0xff24, 0x77); b.write(0xff25, 0xff);
+  b.write(0xff16, 0x80); b.write(0xff17, 0xf0); b.write(0xff18, 0x00); b.write(0xff19, 0x84); // 周波数上位=4 → 1024, トリガー
+  gb.drainAudio(new Float32Array(1e5));
+  gen(gb, 4194304 / 4 / 4); // 出だしを捨てる
+  const { o, n } = gen(gb, 4194304 / 4 / 2); // 0.5秒（リングは約0.68秒分しか持たない）
+  let cross = 0, max = 0;
+  for (let i = 1; i < n; i++) { if (o[i * 2] - o[i * 2 - 2] > 0.2) cross++; max = Math.max(max, Math.abs(o[i * 2])); } // 立ち上がりエッジ（ハイパスで波形が傾くので零交差ではなく段差で数える）
+  eq(Math.abs(cross - 64) <= 2, true, '0.5秒あたりの立ち上がり ' + cross);
+  eq(max > 0.05 && max <= 1, true, '振幅 ' + max);
+});
+t('APU: パンニング（NR51で左のみ）', () => {
+  const gb = apuGb(); const b = gb.bus;
+  b.write(0xff26, 0x80); b.write(0xff24, 0x77); b.write(0xff25, 0x20); // ch2を左のみ
+  b.write(0xff16, 0x80); b.write(0xff17, 0xf0); b.write(0xff18, 0x00); b.write(0xff19, 0x84);
+  gb.drainAudio(new Float32Array(1e5));
+  gen(gb, 20000); // ハイパスフィルタの過渡応答を捨てる
+  const { o, n } = gen(gb, 20000);
+  let l = 0, r = 0; for (let i = 0; i < n; i++) { l = Math.max(l, Math.abs(o[i * 2])); r = Math.max(r, Math.abs(o[i * 2 + 1])); }
+  eq(l > 0.05, true, 'L'); eq(r < 1e-6, true, 'R=' + r);
+});
+t('APU: 長さカウンタでチャンネルが止まる（NR52のステータス）', () => {
+  const gb = apuGb(); const b = gb.bus;
+  b.write(0xff26, 0x80);
+  b.write(0xff16, 0x3f); b.write(0xff17, 0xf0); b.write(0xff19, 0xc0); // 長さ=1、長さ有効、トリガー
+  eq(b.read(0xff26) & 2, 2);
+  gen(gb, 4194304 / 4 / 64 + 100); // 1/256秒の長さクロックが何度か来る時間
+  eq(b.read(0xff26) & 2, 0);
+});
+t('APU: 電源オフで無音・レジスタクリア', () => {
+  const gb = apuGb(); const b = gb.bus;
+  b.write(0xff26, 0x80); b.write(0xff12, 0xf3);
+  b.write(0xff26, 0x00);
+  eq(b.read(0xff12), 0); eq(b.read(0xff26) & 0x80, 0);
+  const { o, n } = gen(gb, 5000); let m = 0; for (let i = 0; i < n * 2; i++) m = Math.max(m, Math.abs(o[i])); eq(m, 0);
+});
+t('APU: DIV書き込みでフレームシーケンサが進む（bit12の立ち下がり）', () => {
+  const gb = apuGb(); const b = gb.bus;
+  const fs0 = b.apu.fs;
+  b.div = 0x1000; b.write(0xff04, 0); eq(b.apu.fs, (fs0 + 1) & 7);
+});
+
+
+// --- 音声リング（AudioWorkletのバッファ） ---
+t('GbRing: 書いた順に読める／足りない分は読めた数だけ返す', () => {
+  const r = new GbRing(8); r.write(Float32Array.from([1, 2, 3, 4, 5, 6]));
+  const l = new Float32Array(4), rr = new Float32Array(4);
+  eq(r.read(l, rr, 4), 3); eq(l[0], 1); eq(rr[0], 2); eq(l[2], 5); eq(rr[2], 6); eq(r.size, 0);
+});
+t('GbRing: あふれたら古いものを捨てる', () => {
+  const r = new GbRing(4);
+  r.write(Float32Array.from([1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]));
+  const l = new Float32Array(4), rr = new Float32Array(4);
+  eq(r.read(l, rr, 4), 4); eq(l[0], 3); eq(l[3], 6);
+});
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

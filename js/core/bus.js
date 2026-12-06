@@ -6,6 +6,7 @@
 
 import { Cart } from './cart.js';
 import { PPU } from './ppu.js';
+import { APU } from './apu.js';
 
 const TAC_BIT = [1 << 9, 1 << 3, 1 << 5, 1 << 7]; // TACの周波数選択とDIVの対応ビット
 
@@ -24,6 +25,7 @@ export class Bus {
     this.vramBank = 0;
     this.wramBank = 1;
     this.ppu = new PPU(this);
+    this.apu = new APU(this, { model });
     this.doubleSpeed = false;
     this.key1Armed = false;
 
@@ -88,8 +90,10 @@ export class Bus {
       this.timaReloading = true;
     }
     const old = this.timerSignal();
+    const apuOld = this.div & (this.doubleSpeed ? 0x2000 : 0x1000);
     this.div = (this.div + 4) & 0xffff;
     if (old && !this.timerSignal()) this.incTima();
+    if (apuOld && !(this.div & (this.doubleSpeed ? 0x2000 : 0x1000))) this.apu.fsClock();
     // --- シリアル（内部クロック: 8bit x 512クロック = 4096クロック。倍速でもCPU側のクロックで進む） ---
     if (this.serialActive) {
       this.serialCount += 4;
@@ -110,6 +114,7 @@ export class Bus {
     }
     // --- 他の周辺機器 ---
     this.ppu.tick(this.doubleSpeed ? 2 : 4);
+    this.apu.pending += this.doubleSpeed ? 2 : 4; // 合成はsync()でまとめて行う
   }
 
   timerSignal() { return (this.tac & 4) !== 0 && (this.div & TAC_BIT[this.tac & 3]) !== 0; }
@@ -211,6 +216,7 @@ export class Bus {
   }
 
   readIo(a) {
+    if (a >= 0xff10 && a <= 0xff3f) return this.apu.readReg(a);
     switch (a) {
       case 0xff01: return this.sb;
       case 0xff02: return this.sc | 0x7e; // DMGは未使用ビットが1。CGBのbit1(高速クロック)はM2以降で検討
@@ -235,6 +241,7 @@ export class Bus {
   }
 
   writeIo(a, v) {
+    if (a >= 0xff10 && a <= 0xff3f) { this.apu.writeReg(a, v); return; }
     switch (a) {
       case 0xff01: this.sb = v; return;
       case 0xff02:
@@ -243,8 +250,10 @@ export class Bus {
         return;
       case 0xff04: { // DIV書き込みでシステムカウンタ全体をリセット（立ち下がりでTIMAが進むことがある）
         const old = this.timerSignal();
+        const apuOld = this.div & (this.doubleSpeed ? 0x2000 : 0x1000);
         this.div = 0;
         if (old && !this.timerSignal()) this.incTima();
+        if (apuOld) this.apu.fsClock();
         return;
       }
       case 0xff05:
