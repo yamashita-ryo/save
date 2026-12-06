@@ -1,8 +1,8 @@
 // アプリ本体（HTML/JS/CSS）をキャッシュして、オフラインでも起動できるようにする。
 // セーブやROMはIndexedDBにあり、ここでは扱わない。
-// ファイルを更新したら CACHE のバージョンを上げること。
+// オフライン用の保存先。ファイルを足したら ASSETS に追加し、CACHE のバージョンを上げること。
 
-const CACHE = 'gbc-save-v2';
+const CACHE = 'gbc-save-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -43,14 +43,25 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// ネットワーク優先: つながっているときは常に最新のファイルを取り、キャッシュも更新する。
+// つながらないとき（オフライン）だけキャッシュから返す。
+// （以前の「キャッシュ優先」だと、更新を公開しても古い画面が出続けてしまうため）
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(
-      (hit) =>
-        hit ||
-        fetch(req).catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())),
-    ),
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true }).then(
+          (hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()),
+        ),
+      ),
   );
 });
