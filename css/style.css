@@ -107,3 +107,84 @@ footer { padding-bottom: 28px; color: var(--sub); font-size: 13px; }
 .toast.error { background: #8f1d17; }
 .toast.warn { background: #7a4a00; }
 .toast.ok { background: #1f5a3f; }
+
+/* ---------- プレイ画面 ---------- */
+body.playing { overflow: hidden; }
+.play {
+  position: fixed; inset: 0; z-index: 50;
+  background: #14181a; color: #e8ece8;
+  display: grid;
+  /* 縦向き: 上に画面、下に十字キーとA/B、その下にSELECT/START */
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto 1fr auto auto;
+  grid-template-areas:
+    "bar bar"
+    "status status"
+    "screen screen"
+    "dpad ab"
+    "mid mid";
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  touch-action: none; overscroll-behavior: none;
+}
+.play-bar { grid-area: bar; display: flex; align-items: center; gap: 6px; padding: 6px 10px; min-width: 0; }
+.play > * { min-width: 0; }
+.ptitle { flex: 1; font-size: 13px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfps { font-size: 12px; opacity: .6; min-width: 3.5em; text-align: right; }
+.pbtn {
+  background: #2a3236; color: inherit; border: 1px solid #3b464b; border-radius: 10px;
+  padding: 8px 12px; font: inherit; font-size: 13px; min-height: 40px;
+}
+.pbtn[aria-pressed="true"], .pbtn.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.play-status { grid-area: status; margin: 0 10px 6px; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: #2a3236; }
+.play-status.warn { background: #4a3a14; color: #ffd98a; }
+.play-status.error { background: #4d1f1c; color: #ffb4ab; }
+.play-screen { grid-area: screen; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; }
+.play-screen canvas { image-rendering: pixelated; background: #000; }
+
+.dpad {
+  grid-area: dpad; justify-self: center; align-self: center;
+  width: 148px; height: 148px; margin: 8px; position: relative; border-radius: 50%;
+  background: radial-gradient(circle, #20282b 0 22%, #2a3236 23% 100%);
+}
+.dpad i { position: absolute; width: 0; height: 0; border: 12px solid transparent; opacity: .55; }
+.dpad .dp-u { left: 50%; top: 10px; transform: translateX(-50%); border-bottom-color: #cfd8d3; border-top-width: 0; }
+.dpad .dp-d { left: 50%; bottom: 10px; transform: translateX(-50%); border-top-color: #cfd8d3; border-bottom-width: 0; }
+.dpad .dp-l { top: 50%; left: 10px; transform: translateY(-50%); border-right-color: #cfd8d3; border-left-width: 0; }
+.dpad .dp-r { top: 50%; right: 10px; transform: translateY(-50%); border-left-color: #cfd8d3; border-right-width: 0; }
+.dpad[data-dir*="u"] .dp-u, .dpad[data-dir*="d"] .dp-d, .dpad[data-dir*="l"] .dp-l, .dpad[data-dir*="r"] .dp-r { opacity: 1; }
+
+.mid { grid-area: mid; display: flex; gap: 12px; justify-content: center; padding: 0 0 12px; }
+.sbtn {
+  background: #2a3236; color: #cfd8d3; border: 1px solid #3b464b; border-radius: 999px;
+  padding: 10px 14px; font: inherit; font-size: 11px; letter-spacing: .05em; min-height: 40px; touch-action: none;
+}
+.ab { grid-area: ab; justify-self: center; align-self: center; position: relative; width: 148px; height: 120px; margin: 8px; }
+.rbtn {
+  position: absolute; width: 64px; height: 64px; border-radius: 50%;
+  background: #7a2f46; color: #fff; border: 2px solid #9b4560; font: inherit; font-size: 20px; font-weight: 700; touch-action: none;
+}
+.rbtn[data-btn="b"] { left: 4px; bottom: 6px; }
+.rbtn[data-btn="a"] { right: 4px; top: 6px; }
+.sbtn.on, .rbtn.on { filter: brightness(1.6); transform: scale(.96); }
+.sbtn, .rbtn, .pbtn { -webkit-tap-highlight-color: transparent; }
+
+/* 横向き: 画面を中央、左に十字キー、右にA/B、STARTとSELECTは下の中央 */
+@media (orientation: landscape) {
+  .play {
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      "bar bar bar"
+      "status status status"
+      "dpad screen ab"
+      "dpad mid ab";
+  }
+  .dpad { width: 132px; height: 132px; }
+  .dpad, .ab { align-self: center; }
+  .mid { padding-bottom: 6px; align-self: center; }
+}
+@media (orientation: landscape) and (max-height: 420px) {
+  .play-bar { padding: 2px 10px; }
+  .pbtn { min-height: 34px; padding: 4px 10px; }
+}

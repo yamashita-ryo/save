@@ -46,6 +46,27 @@
     <p id="persist"></p>
   </footer>
 
+  <div id="play" class="play hidden" role="dialog" aria-label="プレイ">
+    <div class="play-bar">
+      <button id="play-close" class="pbtn" type="button">← 戻る</button>
+      <span id="play-title" class="ptitle"></span>
+      <span id="play-fps" class="pfps" aria-hidden="true"></span>
+      <button id="play-ff" class="pbtn" type="button" aria-pressed="false">早送り</button>
+      <button id="play-sound" class="pbtn" type="button" aria-pressed="false">音</button>
+    </div>
+    <div id="play-status" class="play-status hidden" role="status"></div>
+    <div id="play-screen" class="play-screen"><canvas id="play-canvas" width="160" height="144"></canvas></div>
+    <div id="dpad" class="dpad" aria-label="十字キー"><i class="dp-u"></i><i class="dp-d"></i><i class="dp-l"></i><i class="dp-r"></i></div>
+    <div class="mid">
+      <button type="button" class="sbtn" data-btn="select">SELECT</button>
+      <button type="button" class="sbtn" data-btn="start">START</button>
+    </div>
+    <div class="ab">
+      <button type="button" class="rbtn" data-btn="b">B</button>
+      <button type="button" class="rbtn" data-btn="a">A</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/app.js"></script>
 </body>

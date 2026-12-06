@@ -45,6 +45,8 @@ export class GameBoy {
 
   // 生成済みの音声を out（Float32Array、L,R交互）へ取り出し、書いたフレーム数を返す
   drainAudio(out) { return this.bus.apu.drain(out); }
+  // mask: bit0 A, 1 B, 2 Select, 3 Start, 4 右, 5 左, 6 上, 7 下（1=押下）
+  setButtons(mask) { this.bus.setButtons(mask); }
   setAudioRate(rate) { this.bus.apu.setRate(rate); }
 
   get framebuffer() { return this.bus.ppu.framebuffer; }

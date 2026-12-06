@@ -21,6 +21,7 @@ export class AudioOut {
     // iOSのサイレントスイッチでも鳴らす（iOS 16.4+。未対応なら無視される）
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* 無視 */ }
     const ctx = new AC({ latencyHint: 'interactive' });
+    ctx.resume().catch(() => {}); // ユーザー操作の中で同期的にresumeを要求しておく（iOS）
     await ctx.audioWorklet.addModule(new URL('./audio-worklet.js', import.meta.url));
     const node = new AudioWorkletNode(ctx, 'gb-audio', { outputChannelCount: [2] });
     node.port.onmessage = (e) => { this.level = e.data.level; this.underruns = e.data.underruns; };

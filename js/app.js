@@ -6,6 +6,7 @@ import { parseSav, buildSav } from './sav.js';
 import { advance, describeRtc, newRtc } from './rtc.js';
 import { buildBackup, parseBackup } from './backup.js';
 import { exportFile, safeFilename } from './share.js';
+import { openPlay } from './play.js';
 
 const MAX_ROM_BYTES = 8 * 1024 * 1024;
 const SOURCE_LABEL = {
@@ -394,7 +395,8 @@ function renderDetail() {
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'btn primary', disabled: !state.savBytes, onclick: onExportSav }, '.savを書き出す'),
+      g.hasRom && h('button', { class: 'btn primary', onclick: () => openPlay({ id: g.id, title: g.title, name: g.name }) }, '▶ プレイ'),
+      h('button', { class: 'btn', disabled: !state.savBytes, onclick: onExportSav }, '.savを書き出す'),
       h('label', { class: 'btn' }, '.savを取り込む', h('input', { type: 'file', hidden: true, onchange: (e) => { onImportSav(e.target.files[0]); e.target.value = ''; } })),
     ),
   );

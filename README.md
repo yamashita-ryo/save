@@ -94,7 +94,7 @@ await db.commitSave(
 
 ## エミュレーターコア（開発中）
 
-`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M4（APU・音声出力）まで。
+`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M5（プレイ画面・操作）まで。
 
 ```
 js/core/cpu.js       LR35902（全命令、割り込み、EI遅延、HALTバグ）
@@ -103,6 +103,8 @@ js/core/cart.js      ヘッダ解析、ROMのみ/MBC1/MBC3(+RTC、実時間で�
 js/core/ppu.js       PPU（モード遷移、STAT/LYC、BG/ウィンドウ/スプライト、CGB属性とパレット）
 js/core/apu.js       APU（4ch、フレームシーケンサ、区間平均でリサンプル、ハイパス、リングバッファ）
 js/core/gameboy.js   公開インターフェース
+js/play.js           プレイ画面（canvas描画、rAFで約59.7Hz、早送り、音、画面表示の切替）
+js/input.js          入力（タッチ=Pointer Events/キーボード/Gamepad）
 js/audio.js          音声出力（AudioContext + AudioWorklet。最初のタップで start()）
 js/audio-worklet.js  AudioWorklet本体とリングバッファ（GbRing）
 tests/emu.mjs        Blarggテスト（cpu_instrs, instr_timing, cgb_sound, dmg_sound）の合否判定（node tests/emu.mjs。ROMが必要）
@@ -136,7 +138,11 @@ node tests/acid2.mjs
 
 ### 既知の未対応・推測（M4時点）
 
-- 画面・操作、セーブ連携は未実装（M5・M6）。`js/audio.js` はまだ画面から呼ばれていない
+- セーブ連携は未実装（M6）。いまは「プレイ」しても、SRAMとRTCは保存も読み込みもされない（毎回まっさらで始まる）
+- 操作: タッチ（十字キーは指を滑らせて8方向、A/B/START/SELECTはマルチタッチ）、キーボード（矢印/WASD=十字、X/K=A、Z/J=B、Enter=START、Shift/Backspace=SELECT、Space=早送り、Esc=戻る）、
+  Gamepad（standardマッピング: 右面=A、下面=B、Select/Start、十字キー、左スティック）。早送りは3倍速で、その間は音を止める
+- 画面は整数倍スケール（物理ピクセル単位）、縦横どちらの向きでも使える。画面表示中は Wake Lock で消灯を防ぐ（対応ブラウザのみ）
+- 入力・レイアウトは開発機のブラウザ（モバイル幅エミュレーション）で確認した。実機のタッチ感・Gamepad・iOSの音は未確認
 - APU: エンベロープのゾンビモード、波形チャンネルのトリガー直後の細かい遅延は未再現。
   DMGの波形RAMアクセス（読み出し直後の2クロックだけ読める）は未再現のため、dmg_soundの
   09/10/12の3本は既知の未対応（cgb_soundは12本すべて合格。対象機はCGB）

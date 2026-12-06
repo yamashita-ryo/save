@@ -345,5 +345,26 @@ t('GbRing: あふれたら古いものを捨てる', () => {
   eq(r.read(l, rr, 4), 4); eq(l[0], 3); eq(l[3], 6);
 });
 
+
+// --- ジョイパッド ---
+t('JOYP: ボタン/方向の選択と読み出し（押下=0）', () => {
+  const b = mk({ type: 0 }).bus;
+  b.setButtons(0b00000101); // A + Select
+  b.write(0xff00, 0x10); eq(b.read(0xff00) & 0x0f, 0b1010, 'ボタン選択(bit5=0)');
+  b.setButtons(0b01010000); // 右 + 上
+  b.write(0xff00, 0x20); eq(b.read(0xff00) & 0x0f, 0b1010, '方向選択(bit4=0)');
+  b.write(0xff00, 0x30); eq(b.read(0xff00) & 0x0f, 0x0f, '未選択');
+  eq(b.read(0xff00) & 0xc0, 0xc0);
+});
+t('JOYP: 押した瞬間にだけ割り込み(IF bit4)', () => {
+  const b = mk({ type: 0 }).bus;
+  b.write(0xff00, 0x10); b.iflag = 0;
+  b.setButtons(1); eq(b.iflag & 0x10, 0x10);
+  b.iflag = 0; b.setButtons(1); eq(b.iflag & 0x10, 0, '押しっぱなしでは出ない');
+  b.setButtons(0); eq(b.iflag & 0x10, 0, '離したときは出ない');
+  b.write(0xff00, 0x20); b.setButtons(0x10); b.iflag = 0; b.write(0xff00, 0x20); // 方向を押下中に選択切替
+  b.write(0xff00, 0x30); b.write(0xff00, 0x20); eq(b.iflag & 0x10, 0x10, '選択により1→0になると出る');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

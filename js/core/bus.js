@@ -53,6 +53,11 @@ export class Bus {
     this.timaOverflow = false; // TIMAが溢れて、リロードまで1 M-cycle待つ間
     this.timaReloading = false;
 
+    // ジョイパッド（FF00）。buttons: 1=押下。bit0 A, 1 B, 2 Select, 3 Start, 4 右, 5 左, 6 上, 7 下
+    this.buttons = 0;
+    this.p1sel = 0x30;     // bit4(方向キー選択)/bit5(ボタン選択)。0で選択
+    this.joyLines = 0x0f;  // 現在の入力ライン（0=押下）。立ち下がりでJOYPAD割り込み
+
     // シリアル
     this.sb = 0;
     this.sc = 0x7f;
@@ -215,8 +220,23 @@ export class Bus {
     }
   }
 
+  // 選択されているラインの下位4bit（0=押下）。Pan Docs "Joypad Input"
+  joyCompute() {
+    let v = 0x0f;
+    if (!(this.p1sel & 0x20)) v &= ~(this.buttons & 0x0f);
+    if (!(this.p1sel & 0x10)) v &= ~((this.buttons >> 4) & 0x0f);
+    return v & 0x0f;
+  }
+  joyUpdate() {
+    const v = this.joyCompute();
+    if (this.joyLines & ~v) this.iflag |= 0x10; // 1→0 になったラインがあれば割り込み
+    this.joyLines = v;
+  }
+  setButtons(mask) { this.buttons = mask & 0xff; this.joyUpdate(); }
+
   readIo(a) {
     if (a >= 0xff10 && a <= 0xff3f) return this.apu.readReg(a);
+    if (a === 0xff00) return 0xc0 | this.p1sel | this.joyCompute();
     switch (a) {
       case 0xff01: return this.sb;
       case 0xff02: return this.sc | 0x7e; // DMGは未使用ビットが1。CGBのbit1(高速クロック)はM2以降で検討
@@ -242,6 +262,7 @@ export class Bus {
 
   writeIo(a, v) {
     if (a >= 0xff10 && a <= 0xff3f) { this.apu.writeReg(a, v); return; }
+    if (a === 0xff00) { this.p1sel = v & 0x30; this.joyUpdate(); return; }
     switch (a) {
       case 0xff01: this.sb = v; return;
       case 0xff02:
