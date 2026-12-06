@@ -109,7 +109,9 @@ footer { padding-bottom: 28px; color: var(--sub); font-size: 13px; }
 .toast.ok { background: #1f5a3f; }
 
 /* ---------- プレイ画面 ---------- */
-body.playing { overflow: hidden; }
+body { touch-action: manipulation; } /* ダブルタップでの拡大を止める（ピンチは可） */
+body.playing { overflow: hidden; touch-action: none; }
+.play, .play * { touch-action: none; }
 .play {
   position: fixed; inset: 0; z-index: 50;
   background: #14181a; color: #e8ece8;

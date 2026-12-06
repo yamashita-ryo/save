@@ -51,6 +51,18 @@ export class Player {
     $('play-ff').addEventListener('click', () => this.setFast(!this.fast));
     $('play-sound').addEventListener('click', () => this.enableSound());
     this.input.attachTouch($('play'));
+    // 連続タップ（ダブルタップ）やピンチで画面が拡大されるのを止める（iOS Safari / ホーム画面アプリ）。
+    // touch-action のCSSに加えて、iOS固有のgesture系イベントと、300ms以内の2回目のタッチ終了も抑止する。
+    const root = $('play');
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) root.addEventListener(t, (e) => e.preventDefault());
+    let lastEnd = 0;
+    root.addEventListener('touchend', (e) => {
+      const now = Date.now();
+      if (now - lastEnd < 350) e.preventDefault();
+      lastEnd = now;
+    }, { passive: false });
+    root.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || e.scale > 1) e.preventDefault(); }, { passive: false });
+    root.addEventListener('dblclick', (e) => e.preventDefault());
     this.input.onToggleFast = () => this.setFast(!this.fast);
     this.input.onEscape = () => this.close();
     // 最初のタップでAudioContextをresumeする（iOS対策）
@@ -58,6 +70,14 @@ export class Player {
     this.ro = new ResizeObserver(() => this.fit());
     this.ro.observe($('play-screen'));
     window.addEventListener('orientationchange', () => setTimeout(() => this.fit(), 100));
+  }
+
+  // プレイ中だけ、ページの拡大を禁止する（すでに拡大されていた場合も、倍率1に戻る）
+  lockZoom(on) {
+    const m = document.querySelector('meta[name="viewport"]');
+    if (!m) return;
+    if (!this.baseViewport) this.baseViewport = m.getAttribute('content');
+    m.setAttribute('content', on ? `${this.baseViewport}, maximum-scale=1, minimum-scale=1, user-scalable=no` : this.baseViewport);
   }
 
   setStatus(msg, kind = '') {
@@ -84,6 +104,7 @@ export class Player {
     this.game = game;
     $('play').classList.remove('hidden');
     document.body.classList.add('playing');
+    this.lockZoom(true);
     $('play-title').textContent = game.title || '';
     this.setStatus('読み込み中…');
     this.fit();
@@ -247,6 +268,7 @@ export class Player {
     this.setFast(false);
     $('play').classList.add('hidden');
     document.body.classList.remove('playing');
+    this.lockZoom(false);
     window.dispatchEvent(new CustomEvent('gbc-play-closed')); // 一覧・セーブ情報の再読み込み用
   }
 }
