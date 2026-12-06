@@ -94,15 +94,18 @@ await db.commitSave(
 
 ## エミュレーターコア（開発中）
 
-`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M2（メモリマップ・MBC・DMA・倍速）まで。
+`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M3（PPU）まで。
 
 ```
 js/core/cpu.js       LR35902（全命令、割り込み、EI遅延、HALTバグ）
 js/core/bus.js       メモリマップ、タイマー(DIV/TIMA)、シリアル、時間の進行
 js/core/cart.js      ヘッダ解析、ROMのみ/MBC1/MBC3(+RTC、実時間で進行)/MBC5
-js/core/ppu.js       スタブ（LYとVBlankのみ。M3で実装）
+js/core/ppu.js       PPU（モード遷移、STAT/LYC、BG/ウィンドウ/スプライト、CGB属性とパレット）
 js/core/gameboy.js   公開インターフェース
 tests/emu.mjs        Blarggテストの合否判定（node tests/emu.mjs。ROMが必要）
+tests/acid2.mjs      dmg-acid2 / cgb-acid2 を公式参照画像と画素単位で比較（出力は tests/out/）
+tests/bench.mjs      速度計測（GOLD_ROM指定でも測れる）
+tests/shot.mjs       GOLD_ROMを実行してスクリーンショットを tests/out/ に出す
 tests/core.mjs       合成ROMによる単体テスト（node tests/core.mjs。RTC・MBC・DMA・CGBバンク・倍速）
 ```
 
@@ -117,12 +120,26 @@ git clone --depth 1 https://github.com/retrio/gb-test-roms.git tests/roms/blargg
 node tests/emu.mjs
 ```
 
-### 既知の未対応・推測（M2時点）
+dmg-acid2 / cgb-acid2（MIT、Matt Currie）は公式リリースから取得します:
 
-- PPU描画・STAT、APU、画面・操作、セーブ連携は未実装
-- 起動直後のDIV初期値は推測（0）
-- OAM DMA中のバス競合は近似（HRAM/IO以外は読み0xFF・書き無視）。DMAの転送元・タイミングの実機照合は未実施
-- HDMAのHBlank検出はPPUスタブの近似（M3で正しいモード0に置き換える）
-- 倍速切替の停止期間(2050 M-cycle)とDIVのリセットは資料からの実装で、実機照合なし
-- MBC3: 0x08-0x0C以外のレジスタ選択時は0xFF（推測）。RTCは書き込み時にサブ秒をリセットしない
-- MBC2/MBC1マルチカート/HuC等は未対応
+```
+mkdir tests/roms/acid2
+curl -fsSL -o tests/roms/acid2/dmg-acid2.gb https://github.com/mattcurrie/dmg-acid2/releases/download/v1.0/dmg-acid2.gb
+curl -fsSL -o tests/roms/acid2/cgb-acid2.gbc https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc
+curl -fsSL -o tests/roms/acid2/ref-dmg.png https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/img/reference-dmg.png
+curl -fsSL -o tests/roms/acid2/ref-cgb.png https://raw.githubusercontent.com/mattcurrie/cgb-acid2/master/img/reference.png
+node tests/acid2.mjs
+```
+
+### 既知の未対応・推測（M3時点）
+
+- APU、画面・操作、セーブ連携は未実装
+- PPUの近似: モード3の長さ（172+SCX&7+ウィンドウ6+スプライト毎6）、LCD点灯直後のライン、ライン内でのレジスタ変更は未反映（ライン単位で描画）、
+  STAT書き込み時の偽割り込み・ライン144のOAM STAT・OAMバグは未再現、LY=153の「0に見える」タイミングは近似
+- DMG互換モード（CGB上のCGBフラグ無しROM）はブートROMの自動配色を使わず、灰色4階調
+- CGBの色は単純な5bit→8bit拡張（実機LCDの色補正なし）
+- 起動直後のDIV初期値とCGBのLY/STAT位相は推測
+- OAM DMA中のバス競合は近似（HRAM/IO以外は読み0xFF・書き無視）
+- HDMAはモード3終了ごとに1ブロック。倍速切替の停止期間(2050 M-cycle)とDIVのリセットは実機照合なし
+- MBC3: 0x08-0x0C以外のレジスタ選択時は0xFF（推測）。MBC2/MBC1マルチカート/HuC等は未対応
+- 速度計測（開発機のNode）: cpu_instrs約31倍速、cgb-acid2約54倍速。スマホ実機は未計測

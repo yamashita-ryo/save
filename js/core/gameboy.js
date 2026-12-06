@@ -35,10 +35,12 @@ export class GameBoy {
     c.sp = 0xfffe; c.pc = 0x0100;
   }
 
+  // 次のVBlank開始（=1フレーム分の描画完了）まで進める。LCD消灯中は1フレーム分のサイクルで区切る。
   runFrame() {
-    const bus = this.bus;
-    const target = bus.cycles + (FRAME_CYCLES >> 2) * (bus.doubleSpeed ? 2 : 1);
-    while (bus.cycles < target) this.cpu.step();
+    const bus = this.bus, ppu = bus.ppu;
+    const limit = bus.cycles + (FRAME_CYCLES >> 2) * (bus.doubleSpeed ? 2 : 1) * 2;
+    ppu.frameDone = false;
+    while (!ppu.frameDone && bus.cycles < limit) this.cpu.step();
   }
 
   get framebuffer() { return this.bus.ppu.framebuffer; }

@@ -185,10 +185,98 @@ t('倍速: STOP + KEY1 で切り替わる', () => {
   b.write(0xff4d, 1); eq(b.read(0xff4d), 0x7f);
   gb.cpu.pc = 0x103; gb.cpu.step();
   eq(b.doubleSpeed, true); eq(b.read(0xff4d), 0xfe);
-  const c0 = b.cycles; gb.runFrame();
-  eq(b.cycles - c0 >= 2 * 17556 - 4, true, '倍速のフレームは約2倍のM-cycle');
+  gb.runFrame(); const c0 = b.cycles; gb.runFrame();
+  eq(Math.abs(b.cycles - c0 - 2 * 17556) <= 4, true, '倍速のフレームは約2倍のM-cycle: ' + (b.cycles - c0));
   b.write(0xff4d, 1); gb.cpu.pc = 0x103; gb.cpu.step(); eq(b.doubleSpeed, false);
 });
+
+
+// --- PPU ---
+// 実行中のコードを持たない(NOP)ROMで、PPUだけを M-cycle 単位で進める
+const ppuGb = (opt = {}) => { const gb = mk({ type: 0, ...opt }); const p = gb.bus.ppu; p.ly = 0; p.dot = 0; p.mode = 2; p.next = 80; gb.bus.iflag = 0; return gb; };
+const tickN = (b, n) => { for (let i = 0; i < n; i++) b.tick(); };
+t('PPU: 1ライン=456dot、1フレーム=70224dot', () => {
+  const b = ppuGb().bus;
+  tickN(b, 456 / 4); eq(b.ppu.ly, 1);
+  tickN(b, (70224 - 456) / 4); eq(b.ppu.ly, 0);
+});
+t('PPU: モード遷移 2→3→0 と STATの値', () => {
+  const b = ppuGb().bus;
+  eq(b.read(0xff41) & 3, 2);
+  tickN(b, 20); eq(b.read(0xff41) & 3, 3, 'dot80');
+  tickN(b, 50); eq(b.read(0xff41) & 3, 0, 'dot280付近');
+});
+t('PPU: VBlank(ライン144)でIFのbit0とモード1', () => {
+  const b = ppuGb().bus;
+  tickN(b, 143 * 114 + 70);
+  eq(b.iflag & 1, 0); eq(b.read(0xff41) & 3, 0);
+  tickN(b, 114 - 70 + 1);
+  eq(b.iflag & 1, 1); eq(b.read(0xff41) & 3, 1); eq(b.read(0xff44), 144);
+});
+t('PPU: LYC一致のSTAT割り込みは立ち上がりで1回だけ', () => {
+  const b = ppuGb().bus;
+  b.write(0xff45, 5); b.write(0xff41, 0x40);
+  tickN(b, 5 * 114 + 2);
+  eq(b.iflag & 2, 2); eq(b.read(0xff41) & 4, 4, '一致フラグ');
+  b.iflag = 0; tickN(b, 50);
+  eq(b.iflag & 2, 0, '同じラインでは再発しない');
+  tickN(b, 70); eq(b.read(0xff41) & 4, 0);
+});
+t('PPU: モード0/モード2のSTAT割り込み', () => {
+  const b = ppuGb().bus;
+  b.write(0xff41, 0x08); tickN(b, 80); eq(b.iflag & 2, 2, 'HBlank');
+  const c = ppuGb().bus;
+  c.write(0xff41, 0x20); tickN(c, 114 + 1); eq(c.iflag & 2, 2, '次ラインのOAM');
+});
+t('PPU: モード3中はVRAM/OAMにアクセスできない', () => {
+  const b = ppuGb().bus;
+  b.vram[0] = 0x12; b.oam[0] = 0x34;
+  tickN(b, 21); // モード3
+  eq(b.read(0x8000), 0xff); eq(b.read(0xfe00), 0xff);
+  b.write(0x8000, 0x99); eq(b.vram[0], 0x12);
+  tickN(b, 50); // モード0
+  eq(b.read(0x8000), 0x12); eq(b.read(0xfe00), 0x34);
+});
+t('PPU: LCD消灯でLY=0・VRAMへ自由にアクセス', () => {
+  const b = ppuGb().bus;
+  tickN(b, 1000); b.write(0xff40, 0x11);
+  eq(b.read(0xff44), 0); eq(b.read(0xff41) & 3, 0);
+  b.write(0x8000, 0x55); eq(b.vram[0], 0x55);
+});
+t('PPU: BG描画（DMG: タイル/パレット）', () => {
+  const b = ppuGb({ cgb: 0 }).bus;
+  b.write(0xff40, 0x00); // 消灯してVRAMを整える
+  for (let i = 0; i < 16; i += 2) { b.vram[16 + i] = 0xff; b.vram[17 + i] = 0x00; } // タイル1: 全て色1
+  b.vram[0x1800] = 1; b.write(0xff47, 0xe4);
+  b.write(0xff40, 0x91);
+  b.ppu.frameDone = false;
+  while (!b.ppu.frameDone) b.tick();
+  eq(b.ppu.fb32[0], 0xffaaaaaa, '色1=明るい灰'); eq(b.ppu.fb32[8], 0xffffffff, 'タイル0は色0');
+});
+t('PPU: スプライトの優先（BG優先ビット）と10個制限', () => {
+  const b = ppuGb({ cgb: 0 }).bus;
+  b.write(0xff40, 0x00);
+  for (let i = 0; i < 16; i++) b.vram[i] = 0xff; // タイル0: 全て色3
+  for (let i = 0; i < 16; i += 2) { b.vram[16 + i] = 0xff; b.vram[17 + i] = 0; } // タイル1: 色1
+  b.vram[0x1800] = 1; // BG(0,0)は色1
+  b.write(0xff47, 0xe4); b.write(0xff48, 0xe4);
+  b.oam.set([16, 8, 0, 0x80, 16, 24, 0, 0x00]); // 0: BGより奥 / 1: 通常
+  b.write(0xff40, 0x93);
+  b.ppu.frameDone = false;
+  while (!b.ppu.frameDone) b.tick();
+  eq(b.ppu.fb32[0], 0xffaaaaaa, 'BG色1がスプライトより前');
+  eq(b.ppu.fb32[16], 0xff000000, '通常スプライトは前');
+  const c = ppuGb({ cgb: 0 }).bus;
+  c.write(0xff40, 0x00);
+  for (let i = 0; i < 16; i++) c.vram[i] = 0xff;
+  c.write(0xff48, 0xe4); c.write(0xff47, 0x00);
+  for (let i = 0; i < 11; i++) c.oam.set([16, 8 + i * 8, 0, 0], i * 4);
+  c.write(0xff40, 0x93);
+  c.ppu.frameDone = false;
+  while (!c.ppu.frameDone) c.tick();
+  eq(c.ppu.fb32[9 * 8], 0xff000000, '10個目まで表示'); eq(c.ppu.fb32[10 * 8], 0xffffffff, '11個目は非表示');
+});
+
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

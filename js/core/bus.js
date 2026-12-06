@@ -71,7 +71,7 @@ export class Bus {
     io[0x47] = 0xfc; // BGP
     io[0x48] = 0xff; // OBP0（Pan Docs: 未初期化。0xFFは推測）
     io[0x49] = 0xff; // OBP1（同上）
-    this.ppu.lcdc = 0x91;
+    this.ppu.powerOn(this.model === 'dmg');
     // DIVの初期値: CGBはブートROMの実行時間に依存し、Pan Docsでは不定扱い。0は推測。
     this.div = 0;
   }
@@ -150,10 +150,19 @@ export class Bus {
   // （Pan Docs "OAM DMA transfer": CPUはHRAMしか使えない。読みは0xFFを返すとして近似。バス競合の詳細は未再現）
   read(a) {
     if (this.dmaActive && a < 0xff00) return 0xff;
+    if (a >= 0x8000 && a < 0xff00 && this.ppu.lcdOn) {
+      // モード3はVRAMとOAM、モード2はOAMがCPUから見えない（Pan Docs "Accessing VRAM and OAM"）。読みは0xFF
+      const m = this.ppu.mode;
+      if (a < 0xa000 ? m === 3 : (a >= 0xfe00 && m >= 2)) return 0xff;
+    }
     return this.rawRead(a);
   }
   write(a, v) {
     if (this.dmaActive && a < 0xff00) return;
+    if (a >= 0x8000 && a < 0xff00 && this.ppu.lcdOn) {
+      const m = this.ppu.mode;
+      if (a < 0xa000 ? m === 3 : (a >= 0xfe00 && (m === 2 || m === 3))) return;
+    }
     this.rawWrite(a, v);
   }
 
@@ -216,7 +225,9 @@ export class Bus {
       case 0xff55: // 進行中: bit7=0・残り-1。中止後: bit7=1・残り-1。完了: 0xFF（Pan Docs "VRAM DMA transfers"）
         return this.cgb ? (this.hdmaActive ? 0 : 0x80) | ((this.hdmaBlocks - 1) & 0x7f) : 0xff;
       case 0xff70: return this.cgb ? 0xf8 | this.wramBank : 0xff;
-      case 0xff40: case 0xff44:
+      case 0xff40: case 0xff41: case 0xff42: case 0xff43: case 0xff44: case 0xff45: case 0xff47:
+      case 0xff48: case 0xff49: case 0xff4a: case 0xff4b: case 0xff68: case 0xff69: case 0xff6a:
+      case 0xff6b: case 0xff6c:
         return this.ppu.readReg(a);
       default:
         return this.io[a - 0xff00];
@@ -269,7 +280,9 @@ export class Bus {
         else { while (this.hdmaBlocks > 0) this.hdmaBlock(); } // GDMA: 即時転送
         return;
       case 0xff70: if (this.cgb) this.wramBank = (v & 7) || 1; return;
-      case 0xff40:
+      case 0xff40: case 0xff41: case 0xff42: case 0xff43: case 0xff45: case 0xff47:
+      case 0xff48: case 0xff49: case 0xff4a: case 0xff4b: case 0xff68: case 0xff69: case 0xff6a:
+      case 0xff6b: case 0xff6c:
         this.ppu.writeReg(a, v); return;
       default:
         this.io[a - 0xff00] = v;
