@@ -130,7 +130,7 @@ body.playing { overflow: hidden; }
 .play-bar { grid-area: bar; display: flex; align-items: center; gap: 6px; padding: 6px 10px; min-width: 0; }
 .play > * { min-width: 0; }
 .ptitle { flex: 1; font-size: 13px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pfps { font-size: 12px; opacity: .6; min-width: 3.5em; text-align: right; }
+.pfps { font-size: 11px; opacity: .6; text-align: right; white-space: nowrap; }
 .pbtn {
   background: #2a3236; color: inherit; border: 1px solid #3b464b; border-radius: 10px;
   padding: 8px 12px; font: inherit; font-size: 13px; min-height: 40px;

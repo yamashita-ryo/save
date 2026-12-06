@@ -1,10 +1,13 @@
 // 「プレイ」画面: エミュレーターコアの駆動、描画、音、入力。
-// M5時点ではセーブの読み書きはしない（M6で追加）。ROMはIndexedDBから読むだけで、外部へは送らない。
+// セーブ連携: 起動時に db.getSave() のSRAM/RTCを読み（RTCは advance() で経過時間を足す）、
+// 書き換えがあれば js/savesync.js が db.commitSave() で保存する。ROMも端末外へは送らない。
 
 import * as db from './db.js';
 import { GameBoy } from './core/gameboy.js';
 import { AudioOut } from './audio.js';
 import { Input } from './input.js';
+import { advance } from './rtc.js';
+import { SaveSync } from './savesync.js';
 
 // 実機のフレーム周期: 70224クロック / 4194304Hz = 約16.7427ms（約59.7275Hz）
 const FRAME_MS = (70224 / 4194304) * 1000;
@@ -26,10 +29,16 @@ export class Player {
     this.opened = false;
     this.abuf = new Float32Array(4096 * 2);
     this.wakeLock = null;
+    this.sync = null;
+    this.closing = false;
     this.fpsCount = 0; this.fpsAt = 0;
     this.loop = this.loop.bind(this);
     this.wired = false;
-    this.onVisibility = () => (document.hidden ? this.pause() : this.resume());
+    this.onVisibility = () => {
+      if (document.hidden) { this.sync?.flushNow(); this.pause(); } else this.resume();
+    };
+    // iOSはバックグラウンドで強制終了されることがあるので、隠れる・離れる時点で即保存する
+    this.onPageHide = () => { this.sync?.flushNow(); };
   }
 
   wire() {
@@ -38,6 +47,7 @@ export class Player {
     this.canvas = $('play-canvas');
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     $('play-close').addEventListener('click', () => this.close());
+    window.addEventListener('pagehide', this.onPageHide);
     $('play-ff').addEventListener('click', () => this.setFast(!this.fast));
     $('play-sound').addEventListener('click', () => this.enableSound());
     this.input.attachTouch($('play'));
@@ -89,20 +99,42 @@ export class Player {
     try {
       const rom = await db.getRomData(game.id);
       if (!rom) throw new Error('ROMが見つかりません');
-      const gb = new GameBoy({ rom, now: () => Date.now() });
+      // 保存済みのセーブとRTCを読む。RTCは、閉じていた間の経過時間を足してから渡す
+      const saved = await db.getSave(game.id);
+      const gb = new GameBoy({
+        rom,
+        sram: saved?.sram ?? null,
+        rtc: saved?.rtc ? advance(saved.rtc) : null,
+        now: () => Date.now(),
+      });
+      const ramLen = gb.getSram().length;
+      if (saved && saved.sram.length !== ramLen) {
+        this.setStatus(`セーブのサイズ(${saved.sram.length}バイト)がROMの想定(${ramLen}バイト)と違います。`, 'warn');
+      }
       const audioOk = await audioReady;
       if (!this.opened) return; // 読み込み中に閉じられた
       if (audioOk) gb.setAudioRate(this.audio.sampleRate);
       this.audioOk = audioOk;
       this.gb = gb;
+      this.sync = new SaveSync({ gb, game, store: db, onStatus: (s) => this.onSaveStatus(s) });
       this.img = new ImageData(gb.framebuffer, 160, 144); // コアのバッファを直接見る（コピーなし）
-      if (audioOk) this.setStatus(''); else if (!$('play-status').textContent) this.setStatus('');
+      if (!$('play-status').textContent.length || $('play-status').textContent.startsWith('読み込み中')) this.setStatus('');
       this.input.attachKeyboard();
       document.addEventListener('visibilitychange', this.onVisibility);
       this.updateSoundButton();
       this.resume();
     } catch (e) {
       this.setStatus(`起動できません: ${e.message}`, 'error');
+    }
+  }
+
+  onSaveStatus(s) {
+    if (s.kind === 'ok') {
+      $('play-saved').textContent = `保存 ${new Date(s.at).toLocaleTimeString('ja-JP')}`;
+      if (this.saveErr) { this.saveErr = false; this.setStatus(''); }
+    } else {
+      this.saveErr = true;
+      this.setStatus(`セーブを保存できません（${s.message}）。自動で再試行します。このまま閉じると直近の変更が失われるおそれがあります`, 'error');
     }
   }
 
@@ -153,6 +185,7 @@ export class Player {
     this.acc += dt * (this.fast ? FF_SPEED : 1);
     const gb = this.gb;
     this.input.pollGamepad();
+    this.sync?.poll(ts);
     gb.setButtons(this.input.mask);
     let n = 0;
     while (this.acc >= FRAME_MS && n < MAX_CATCHUP) {
@@ -193,16 +226,28 @@ export class Player {
   }
   releaseWakeLock() { try { this.wakeLock?.release(); } catch { /* 無視 */ } this.wakeLock = null; }
 
-  close() {
-    if (!this.opened) return;
-    this.pause();
+  async close() {
+    if (!this.opened || this.closing) return;
+    this.closing = true;
+    this.pause(); // まずゲームを止める（以降の書き込みを止めてから保存する）
+    if (this.sync) {
+      const ok = await this.sync.flushNow();
+      if (!ok && !confirm('セーブを保存できませんでした。このまま閉じると、直近の変更が失われます。閉じますか？')) {
+        this.closing = false;
+        this.resume();
+        return;
+      }
+    }
     this.opened = false;
+    this.closing = false;
     this.input.detach();
     document.removeEventListener('visibilitychange', this.onVisibility);
-    this.gb = null; this.img = null; this.game = null;
+    this.gb = null; this.img = null; this.game = null; this.sync = null; this.saveErr = false;
+    $('play-saved').textContent = '';
     this.setFast(false);
     $('play').classList.add('hidden');
     document.body.classList.remove('playing');
+    window.dispatchEvent(new CustomEvent('gbc-play-closed')); // 一覧・セーブ情報の再読み込み用
   }
 }
 

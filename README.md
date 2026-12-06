@@ -94,7 +94,7 @@ await db.commitSave(
 
 ## エミュレーターコア（開発中）
 
-`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M5（プレイ画面・操作）まで。
+`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M6（セーブ連携）まで。
 
 ```
 js/core/cpu.js       LR35902（全命令、割り込み、EI遅延、HALTバグ）
@@ -103,6 +103,7 @@ js/core/cart.js      ヘッダ解析、ROMのみ/MBC1/MBC3(+RTC、実時間で�
 js/core/ppu.js       PPU（モード遷移、STAT/LYC、BG/ウィンドウ/スプライト、CGB属性とパレット）
 js/core/apu.js       APU（4ch、フレームシーケンサ、区間平均でリサンプル、ハイパス、リングバッファ）
 js/core/gameboy.js   公開インターフェース
+js/savesync.js       SRAM/RTCの保存（デバウンス・即時保存・失敗時の再試行。Nodeでテスト可）
 js/play.js           プレイ画面（canvas描画、rAFで約59.7Hz、早送り、音、画面表示の切替）
 js/input.js          入力（タッチ=Pointer Events/キーボード/Gamepad）
 js/audio.js          音声出力（AudioContext + AudioWorklet。最初のタップで start()）
@@ -111,6 +112,7 @@ tests/emu.mjs        Blarggテスト（cpu_instrs, instr_timing, cgb_sound, dmg_
 tests/acid2.mjs      dmg-acid2 / cgb-acid2 を公式参照画像と画素単位で比較（出力は tests/out/）
 tests/bench.mjs      速度計測（GOLD_ROM指定でも測れる）
 tests/shot.mjs       GOLD_ROMを実行してスクリーンショットを tests/out/ に出す
+tests/savesync.mjs    セーブ連携のテスト（node tests/savesync.mjs。ROM不要）
 tests/core.mjs       合成ROMによる単体テスト（node tests/core.mjs。RTC・MBC・DMA・CGBバンク・倍速）
 ```
 
@@ -138,7 +140,12 @@ node tests/acid2.mjs
 
 ### 既知の未対応・推測（M4時点）
 
-- セーブ連携は未実装（M6）。いまは「プレイ」しても、SRAMとRTCは保存も読み込みもされない（毎回まっさらで始まる）
+- セーブ連携: 起動時に `db.getSave()` のSRAMとRTC（`advance()`で経過時間を加算）を読み、SRAMが書き換わったら
+  最後の変更から3秒（変更が続いても最初の変更から15秒以内）で `db.commitSave()` する。画面が隠れた・`pagehide`・「戻る」では即時保存。
+  保存に失敗したら画面に警告を出して5秒ごとに再試行し、失敗したまま「戻る」を押すと確認を出す。
+  履歴は、1回のプレイで最初の保存だけ退避する（プレイ前のセーブを残すため）。以降は増やさない。
+  RTCは、時計レジスタへの書き込みで保存対象になる。ラッチだけでは保存しない（保存時刻から経過時間を復元できるため）
+  同じゲームを2つのタブ/ウィンドウで同時に遊ぶと、後から保存した方が勝つ（排他制御はしていない）
 - 操作: タッチ（十字キーは指を滑らせて8方向、A/B/START/SELECTはマルチタッチ）、キーボード（矢印/WASD=十字、X/K=A、Z/J=B、Enter=START、Shift/Backspace=SELECT、Space=早送り、Esc=戻る）、
   Gamepad（standardマッピング: 右面=A、下面=B、Select/Start、十字キー、左スティック）。早送りは3倍速で、その間は音を止める
 - 画面は整数倍スケール（物理ピクセル単位）、縦横どちらの向きでも使える。画面表示中は Wake Lock で消灯を防ぐ（対応ブラウザのみ）

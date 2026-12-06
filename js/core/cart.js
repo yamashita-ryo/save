@@ -123,7 +123,7 @@ export class Cart {
                 this.syncRtc();
                 const r = this.rtc;
                 r.ls = r.s; r.lm = r.m; r.lh = r.h; r.ldl = r.dl; r.ldh = r.dh;
-                this.rtcDirty = true;
+                // ラッチは頻繁に行われ、時間の経過は保存時刻で復元できるので、dirtyにはしない
               }
               this.latchPrev = v;
             }

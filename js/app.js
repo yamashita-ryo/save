@@ -471,6 +471,8 @@ function init() {
     onExportAll();
   });
 
+  window.addEventListener('gbc-play-closed', () => refresh().catch(() => {}));
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW登録に失敗', e));
   }
