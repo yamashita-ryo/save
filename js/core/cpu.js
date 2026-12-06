@@ -219,6 +219,7 @@ export class CPU {
   step() {
     const bus = this.bus;
     if (this.locked) { bus.tick(); return; }
+    if (bus.hdmaPending) bus.runHdma();
     if (this.halted) {
       bus.tick();
       if (bus.ie & bus.iflag & 0x1f) this.halted = false; else return;

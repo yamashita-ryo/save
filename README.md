@@ -94,15 +94,16 @@ await db.commitSave(
 
 ## エミュレーターコア（開発中）
 
-`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M1（CPU・タイマー・割り込み）まで。
+`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M2（メモリマップ・MBC・DMA・倍速）まで。
 
 ```
 js/core/cpu.js       LR35902（全命令、割り込み、EI遅延、HALTバグ）
 js/core/bus.js       メモリマップ、タイマー(DIV/TIMA)、シリアル、時間の進行
-js/core/cart.js      ヘッダ解析、ROMのみ/MBC1（MBC3/5はM2）
+js/core/cart.js      ヘッダ解析、ROMのみ/MBC1/MBC3(+RTC、実時間で進行)/MBC5
 js/core/ppu.js       スタブ（LYとVBlankのみ。M3で実装）
 js/core/gameboy.js   公開インターフェース
-tests/emu.mjs        コアのテスト（node tests/emu.mjs）
+tests/emu.mjs        Blarggテストの合否判定（node tests/emu.mjs。ROMが必要）
+tests/core.mjs       合成ROMによる単体テスト（node tests/core.mjs。RTC・MBC・DMA・CGBバンク・倍速）
 ```
 
 ### テストROMの取得（コミットしません）
@@ -116,7 +117,12 @@ git clone --depth 1 https://github.com/retrio/gb-test-roms.git tests/roms/blargg
 node tests/emu.mjs
 ```
 
-### 既知の未対応（M1時点）
+### 既知の未対応・推測（M2時点）
 
-- PPU描画・STAT、APU、MBC3/MBC5、OAM DMA、HDMA、倍速、RTC、画面・操作、セーブ連携
+- PPU描画・STAT、APU、画面・操作、セーブ連携は未実装
 - 起動直後のDIV初期値は推測（0）
+- OAM DMA中のバス競合は近似（HRAM/IO以外は読み0xFF・書き無視）。DMAの転送元・タイミングの実機照合は未実施
+- HDMAのHBlank検出はPPUスタブの近似（M3で正しいモード0に置き換える）
+- 倍速切替の停止期間(2050 M-cycle)とDIVのリセットは資料からの実装で、実機照合なし
+- MBC3: 0x08-0x0C以外のレジスタ選択時は0xFF（推測）。RTCは書き込み時にサブ秒をリセットしない
+- MBC2/MBC1マルチカート/HuC等は未対応

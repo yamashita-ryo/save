@@ -10,8 +10,8 @@ import { PPU } from './ppu.js';
 const TAC_BIT = [1 << 9, 1 << 3, 1 << 5, 1 << 7]; // TACの周波数選択とDIVの対応ビット
 
 export class Bus {
-  constructor(rom, sram, { model = 'cgb' } = {}) {
-    this.cart = new Cart(rom, sram);
+  constructor(rom, sram, { model = 'cgb', rtc = null, now = Date.now } = {}) {
+    this.cart = new Cart(rom, sram, rtc, now);
     this.model = model;
     // CGB機能は、CGB本体かつカートリッジのCGBフラグ(0x143のbit7)が立つときだけ有効。
     // それ以外はDMG互換モード（起動ROMがパレットを設定する挙動はM3で扱う）。
@@ -26,6 +26,19 @@ export class Bus {
     this.ppu = new PPU(this);
     this.doubleSpeed = false;
     this.key1Armed = false;
+
+    // OAM DMA（FF46）。書き込みの1 M-cycle後から、1 M-cycleに1バイトずつ160バイト転送する。
+    this.dmaActive = false;
+    this.dmaDelay = 0;
+    this.dmaPos = 0;
+    this.dmaSrc = 0;
+    this.dmaReg = 0;
+    // CGB HDMA/GDMA（FF51-FF55）
+    this.hdmaSrc = 0;
+    this.hdmaDst = 0x8000;
+    this.hdmaBlocks = 0;      // 残りブロック数（16バイト単位）
+    this.hdmaActive = false;  // HBlank転送が進行中
+    this.hdmaPending = false; // HBlankに入ったので次の命令境界で1ブロック転送する
 
     this.iflag = 0xe1 & 0x1f; // IF 起動後の値 $E1（上位3bitは常に1として読む）
     this.ie = 0;
@@ -87,6 +100,14 @@ export class Bus {
         this.iflag |= 8;
       }
     }
+    // --- OAM DMA ---
+    if (this.dmaActive) {
+      if (this.dmaDelay > 0) this.dmaDelay--;
+      else {
+        this.oam[this.dmaPos] = this.rawRead(this.dmaSrc + this.dmaPos);
+        if (++this.dmaPos >= 160) this.dmaActive = false;
+      }
+    }
     // --- 他の周辺機器 ---
     this.ppu.tick(this.doubleSpeed ? 2 : 4);
   }
@@ -102,10 +123,41 @@ export class Bus {
       this.doubleSpeed = !this.doubleSpeed;
       this.key1Armed = false;
       this.div = 0; // 速度切替でDIVはリセットされる（Pan Docs "KEY1"。厳密なタイミングは未検証）
+      // 切替中CPUは止まる。Pan Docs: 約2050 M-cycle（詳細な挙動は未検証）
+      for (let i = 0; i < 2050; i++) this.tick();
     }
   }
 
+  // HDMA/GDMAの1ブロック(16バイト)転送。CPUは転送中止まる（通常速度で8 M-cycle、倍速で16）。
+  // 出典: Pan Docs "VRAM DMA transfers"。
+  hdmaBlock() {
+    for (let i = 0; i < 16; i++) {
+      this.vram[(this.vramBank << 13) | (this.hdmaDst & 0x1fff)] = this.rawRead(this.hdmaSrc);
+      this.hdmaSrc = (this.hdmaSrc + 1) & 0xffff;
+      this.hdmaDst = 0x8000 | ((this.hdmaDst + 1) & 0x1fff);
+    }
+    this.hdmaBlocks--;
+    const n = this.doubleSpeed ? 16 : 8;
+    for (let i = 0; i < n; i++) this.tick();
+    if (this.hdmaBlocks <= 0) { this.hdmaActive = false; this.hdmaBlocks = 0; }
+  }
+  runHdma() {
+    this.hdmaPending = false;
+    if (this.hdmaActive && this.hdmaBlocks > 0) this.hdmaBlock();
+  }
+
+  // CPUからのアクセス。OAM DMA中はHRAM/IO以外が使えない
+  // （Pan Docs "OAM DMA transfer": CPUはHRAMしか使えない。読みは0xFFを返すとして近似。バス競合の詳細は未再現）
   read(a) {
+    if (this.dmaActive && a < 0xff00) return 0xff;
+    return this.rawRead(a);
+  }
+  write(a, v) {
+    if (this.dmaActive && a < 0xff00) return;
+    this.rawWrite(a, v);
+  }
+
+  rawRead(a) {
     switch (a >> 12) {
       case 0: case 1: case 2: case 3: case 4: case 5: case 6: case 7:
         return this.cart.read(a);
@@ -118,7 +170,7 @@ export class Bus {
       case 13:
         return this.wram[(this.wramBank << 12) | (a & 0xfff)];
       default:
-        if (a < 0xfe00) return this.read(a - 0x2000); // エコーRAM（0xF000-0xFDFF）
+        if (a < 0xfe00) return this.rawRead(a - 0x2000); // エコーRAM（0xF000-0xFDFF）
         if (a < 0xfea0) return this.oam[a - 0xfe00];
         if (a < 0xff00) return 0xff; // 使用不可領域（実機はモデル依存。推測で0xFF）
         if (a === 0xffff) return this.ie;
@@ -127,7 +179,7 @@ export class Bus {
     }
   }
 
-  write(a, v) {
+  rawWrite(a, v) {
     switch (a >> 12) {
       case 0: case 1: case 2: case 3: case 4: case 5: case 6: case 7:
         this.cart.write(a, v); return;
@@ -140,7 +192,7 @@ export class Bus {
       case 13:
         this.wram[(this.wramBank << 12) | (a & 0xfff)] = v; return;
       default:
-        if (a < 0xfe00) { this.write(a - 0x2000, v); return; }
+        if (a < 0xfe00) { this.rawWrite(a - 0x2000, v); return; }
         if (a < 0xfea0) { this.oam[a - 0xfe00] = v; return; }
         if (a < 0xff00) return;
         if (a === 0xffff) { this.ie = v; return; }
@@ -158,6 +210,12 @@ export class Bus {
       case 0xff06: return this.tma;
       case 0xff07: return this.tac | 0xf8;
       case 0xff0f: return this.iflag | 0xe0;
+      case 0xff46: return this.dmaReg;
+      case 0xff4d: return this.cgb ? 0x7e | (this.doubleSpeed ? 0x80 : 0) | (this.key1Armed ? 1 : 0) : 0xff;
+      case 0xff4f: return this.cgb ? 0xfe | this.vramBank : 0xff;
+      case 0xff55: // 進行中: bit7=0・残り-1。中止後: bit7=1・残り-1。完了: 0xFF（Pan Docs "VRAM DMA transfers"）
+        return this.cgb ? (this.hdmaActive ? 0 : 0x80) | ((this.hdmaBlocks - 1) & 0x7f) : 0xff;
+      case 0xff70: return this.cgb ? 0xf8 | this.wramBank : 0xff;
       case 0xff40: case 0xff44:
         return this.ppu.readReg(a);
       default:
@@ -192,6 +250,25 @@ export class Bus {
         return;
       }
       case 0xff0f: this.iflag = v & 0x1f; return;
+      case 0xff46:
+        this.dmaReg = v; this.dmaActive = true; this.dmaDelay = 1; this.dmaPos = 0;
+        // 0xE000以上の転送元はWRAM(0xC000-0xDFFF)として扱う（Pan Docs）
+        this.dmaSrc = (v >= 0xe0 ? v - 0x20 : v) << 8;
+        return;
+      case 0xff4d: if (this.cgb) this.key1Armed = (v & 1) !== 0; return;
+      case 0xff4f: if (this.cgb) this.vramBank = v & 1; return;
+      case 0xff51: if (this.cgb) this.hdmaSrc = (this.hdmaSrc & 0x00ff) | (v << 8); return;
+      case 0xff52: if (this.cgb) this.hdmaSrc = (this.hdmaSrc & 0xff00) | (v & 0xf0); return;
+      case 0xff53: if (this.cgb) this.hdmaDst = 0x8000 | ((this.hdmaDst & 0x00ff) | ((v & 0x1f) << 8)); return;
+      case 0xff54: if (this.cgb) this.hdmaDst = 0x8000 | ((this.hdmaDst & 0x1f00) | (v & 0xf0)); return;
+      case 0xff55:
+        if (!this.cgb) return;
+        if (this.hdmaActive && !(v & 0x80)) { this.hdmaActive = false; return; } // 進行中のHDMAを中止
+        this.hdmaBlocks = (v & 0x7f) + 1;
+        if (v & 0x80) { this.hdmaActive = true; }
+        else { while (this.hdmaBlocks > 0) this.hdmaBlock(); } // GDMA: 即時転送
+        return;
+      case 0xff70: if (this.cgb) this.wramBank = (v & 7) || 1; return;
       case 0xff40:
         this.ppu.writeReg(a, v); return;
       default:

@@ -11,7 +11,7 @@ const FRAME_CYCLES = 70224; // 1フレームのCPUクロック数（通常速度
 export class GameBoy {
   // model: 'cgb'（既定）| 'dmg'。テストROM用にDMGも選べる。
   constructor({ rom, sram = null, rtc = null, now = Date.now, model = 'cgb' } = {}) {
-    this.bus = new Bus(rom, sram, { model });
+    this.bus = new Bus(rom, sram, { model, rtc, now });
     this.cpu = new CPU(this.bus);
     this.now = now;
     this.model = model;
@@ -44,4 +44,8 @@ export class GameBoy {
   get framebuffer() { return this.bus.ppu.framebuffer; }
   get sramDirty() { return this.bus.cart.ramDirty; }
   getSram() { return this.bus.cart.ram; }
+  // 実時間まで進めたRTC（js/rtc.js の形式。MBC3+TIMER以外はnull）
+  getRtc() { return this.bus.cart.getRtc(); }
+  get rtcDirty() { return this.bus.cart.rtcDirty; }
+  clearDirty() { this.bus.cart.ramDirty = false; this.bus.cart.rtcDirty = false; }
 }

@@ -14,6 +14,8 @@ export class PPU {
   tick(dots) {
     if (!(this.lcdc & 0x80)) return;
     this.dot += dots;
+    // HDMA用の近似: M3まで、各可視ラインのdot 252（標準的なモード0開始位置）でHBlankとみなす
+    if (this.ly < 144 && this.dot >= 252 && this.dot - dots < 252 && this.bus.hdmaActive) this.bus.hdmaPending = true;
     if (this.dot >= 456) {
       this.dot -= 456;
       this.ly++;
