@@ -1,0 +1,47 @@
+// エミュレーター本体の公開インターフェース（DOM非依存）。
+//   const gb = new GameBoy({ rom, sram, rtc, now });
+//   gb.runFrame(); gb.framebuffer; gb.setButtons(mask); ...
+// M1時点: CPU/タイマー/割り込み/シリアル。他のメンバーはM2以降で追加する。
+
+import { Bus } from './bus.js';
+import { CPU } from './cpu.js';
+
+const FRAME_CYCLES = 70224; // 1フレームのCPUクロック数（通常速度。倍速時は2倍のCPUクロック）
+
+export class GameBoy {
+  // model: 'cgb'（既定）| 'dmg'。テストROM用にDMGも選べる。
+  constructor({ rom, sram = null, rtc = null, now = Date.now, model = 'cgb' } = {}) {
+    this.bus = new Bus(rom, sram, { model });
+    this.cpu = new CPU(this.bus);
+    this.now = now;
+    this.model = model;
+    this.bootRegisters();
+  }
+
+  // ブートROMを使わず、ブート完了直後のレジスタ値で開始する。
+  // 出典: Pan Docs "Power-Up Sequence"（CPU registers）。
+  //   DMG: A=$01 F=$B0 BC=$0013 DE=$00D8 HL=$014D SP=$FFFE PC=$0100
+  //   CGB: A=$11 F=$80 BC=$0000 DE=$FF56(CGBモードのカート)/$0008(DMG互換) HL=$000D/$007C SP=$FFFE PC=$0100
+  //   （BがCGB本体では0、GBAでは1になる。ここでは0）
+  bootRegisters() {
+    const c = this.cpu;
+    if (this.model === 'dmg') {
+      c.setAF(0x01b0); c.setBC(0x0013); c.setDE(0x00d8); c.setHL(0x014d);
+    } else {
+      c.setAF(0x1180); c.setBC(0x0000);
+      if (this.bus.cgb) { c.setDE(0xff56); c.setHL(0x000d); }
+      else { c.setDE(0x0008); c.setHL(0x007c); }
+    }
+    c.sp = 0xfffe; c.pc = 0x0100;
+  }
+
+  runFrame() {
+    const bus = this.bus;
+    const target = bus.cycles + (FRAME_CYCLES >> 2) * (bus.doubleSpeed ? 2 : 1);
+    while (bus.cycles < target) this.cpu.step();
+  }
+
+  get framebuffer() { return this.bus.ppu.framebuffer; }
+  get sramDirty() { return this.bus.cart.ramDirty; }
+  getSram() { return this.bus.cart.ram; }
+}

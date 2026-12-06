@@ -91,3 +91,32 @@ await db.commitSave(
   実データでの突き合わせはしていません。手元の金銀クリスタルの.savで、取り込み→書き出し→別のエミュレーターで読み込み、を試してください
 - iPhone・Androidの実機での、共有シート・永続化の許可・ホーム画面追加後の保存領域の挙動
 - 金銀クリスタルのセーブ内容そのものの検証（チェックサム等）は行っていません。バイト列は一切加工せず、そのまま保管します
+
+## エミュレーターコア（開発中）
+
+`js/core/` にDOM非依存のコアを作っています（Nodeでヘッドレス実行できます）。進捗: M1（CPU・タイマー・割り込み）まで。
+
+```
+js/core/cpu.js       LR35902（全命令、割り込み、EI遅延、HALTバグ）
+js/core/bus.js       メモリマップ、タイマー(DIV/TIMA)、シリアル、時間の進行
+js/core/cart.js      ヘッダ解析、ROMのみ/MBC1（MBC3/5はM2）
+js/core/ppu.js       スタブ（LYとVBlankのみ。M3で実装）
+js/core/gameboy.js   公開インターフェース
+tests/emu.mjs        コアのテスト（node tests/emu.mjs）
+```
+
+### テストROMの取得（コミットしません）
+
+`tests/roms/` は `.gitignore` 済みです。Blarggのテストは次で取得します
+（元の配布元は http://blargg.8bitalley.com/parodius/gb-tests/ 。下はそのミラーです。
+リポジトリ内にライセンス文書は見当たりませんでした。コミットせず、手元のテストにだけ使います）。
+
+```
+git clone --depth 1 https://github.com/retrio/gb-test-roms.git tests/roms/blargg
+node tests/emu.mjs
+```
+
+### 既知の未対応（M1時点）
+
+- PPU描画・STAT、APU、MBC3/MBC5、OAM DMA、HDMA、倍速、RTC、画面・操作、セーブ連携
+- 起動直後のDIV初期値は推測（0）

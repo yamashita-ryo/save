@@ -1,0 +1,8 @@
+# 著作物・テスト出力はコミットしない
+*.gb
+*.gbc
+*.sav
+*.png
+!icons/*.png
+tests/roms/
+tests/out/
