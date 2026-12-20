@@ -192,7 +192,7 @@ body.playing { overflow: hidden; touch-action: none; }
 }
 
 /* ---------- 通信パネル ---------- */
-.link {
+.link-dlg {
   position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .6);
   display: flex; align-items: center; justify-content: center;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -215,9 +215,9 @@ body.playing { overflow: hidden; touch-action: none; }
 .link-note { margin: 0; font-size: 12px; opacity: .7; }
 .link-qr { image-rendering: pixelated; background: #fff; border-radius: 8px; justify-self: center; }
 .link-video { width: 100%; max-height: 40dvh; border-radius: 8px; background: #000; object-fit: cover; }
-.link textarea {
+.link-dlg textarea {
   width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; color: inherit;
   background: #12171a; border: 1px solid #3b464b; border-radius: 8px; padding: 8px;
   user-select: text; -webkit-user-select: text; touch-action: auto; word-break: break-all;
 }
-.link details { width: 100%; font-size: 13px; }
+.link-dlg details { width: 100%; font-size: 13px; }

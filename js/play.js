@@ -145,6 +145,7 @@ export class Player {
       if (audioOk) gb.setAudioRate(this.audio.sampleRate);
       this.audioOk = audioOk;
       this.gb = gb;
+      this.link.net.attach(gb); // 起動が終わる前に通信パネルでつないでいても、起動したコアにつなぐ
       this.sync = new SaveSync({ gb, game, store: db, onStatus: (s) => this.onSaveStatus(s) });
       this.img = new ImageData(gb.framebuffer, 160, 144); // コアのバッファを直接見る（コピーなし）
       if (!$('play-status').textContent.length || $('play-status').textContent.startsWith('読み込み中')) this.setStatus('');
