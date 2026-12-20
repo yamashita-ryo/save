@@ -9,7 +9,10 @@ const KEYS = {
   KeyX: BTN.A, KeyK: BTN.A, KeyZ: BTN.B, KeyJ: BTN.B,
   Enter: BTN.START, ShiftLeft: BTN.SELECT, ShiftRight: BTN.SELECT, Backspace: BTN.SELECT,
 };
-const TOUCH_BTN = { a: BTN.A, b: BTN.B, start: BTN.START, select: BTN.SELECT };
+const TOUCH_BTN = {
+  a: BTN.A, b: BTN.B, start: BTN.START, select: BTN.SELECT,
+  up: BTN.UP, down: BTN.DOWN, left: BTN.LEFT, right: BTN.RIGHT,
+};
 
 export class Input {
   constructor() {
@@ -30,8 +33,6 @@ export class Input {
     this.touch = 0; this.keys = 0; this.pad = 0;
     this.pointers.clear(); this.keysDown.clear();
     for (const el of document.querySelectorAll('#play [data-btn].on')) el.classList.remove('on');
-    const dp = document.getElementById('dpad');
-    if (dp) dp.dataset.dir = '';
   }
 
   // --- キーボード ---
@@ -71,7 +72,7 @@ export class Input {
     this.keys = m;
   }
 
-  // --- タッチ（Pointer Events。ボタンごとに独立して複数同時押しできる） ---
+  // --- タッチ（Pointer Events。十字キーの4方向もそれぞれ独立したボタンで、複数同時押しできる） ---
   attachTouch(root) {
     const recalc = () => {
       let m = 0;
@@ -95,40 +96,6 @@ export class Input {
       el.addEventListener('pointercancel', release);
       el.addEventListener('lostpointercapture', release);
       el.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
-    // 十字キー: 1つの領域として扱い、指の位置から8方向を決める（指を滑らせて方向を変えられる）
-    const dp = root.querySelector('#dpad');
-    if (dp) {
-      const dirOf = (e) => {
-        const r = dp.getBoundingClientRect();
-        const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-        const len = Math.hypot(dx, dy);
-        if (len < r.width * 0.12) return 0; // 中央の不感帯
-        let m = 0;
-        if (dx / len > 0.38) m |= BTN.RIGHT;
-        if (dx / len < -0.38) m |= BTN.LEFT;
-        if (dy / len > 0.38) m |= BTN.DOWN;
-        if (dy / len < -0.38) m |= BTN.UP;
-        return m;
-      };
-      const show = (m) => {
-        dp.dataset.dir = [m & BTN.UP ? 'u' : '', m & BTN.DOWN ? 'd' : '', m & BTN.LEFT ? 'l' : '', m & BTN.RIGHT ? 'r' : ''].join('');
-      };
-      const set = (e) => {
-        e.preventDefault();
-        const m = dirOf(e);
-        this.pointers.set(e.pointerId, m); recalc(); show(m);
-      };
-      const end = (e) => {
-        this.pointers.delete(e.pointerId); recalc();
-        show(0);
-      };
-      dp.addEventListener('pointerdown', (e) => { try { dp.setPointerCapture(e.pointerId); } catch { /* 無視 */ } set(e); });
-      dp.addEventListener('pointermove', (e) => { if (this.pointers.has(e.pointerId)) set(e); });
-      dp.addEventListener('pointerup', end);
-      dp.addEventListener('pointercancel', end);
-      dp.addEventListener('lostpointercapture', end);
-      dp.addEventListener('contextmenu', (e) => e.preventDefault());
     }
   }
 
