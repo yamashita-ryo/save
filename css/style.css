@@ -113,6 +113,7 @@ body { touch-action: manipulation; } /* ダブルタップでの拡大を止め�
 body.playing { overflow: hidden; touch-action: none; }
 .play, .play * { touch-action: none; }
 .play {
+  --lift: 120px; /* 十字キーとA/Bをこの分だけ上げる（SELECT/STARTは動かさない） */
   position: fixed; inset: 0; z-index: 50;
   background: #14181a; color: #e8ece8;
   display: grid;
@@ -146,7 +147,7 @@ body.playing { overflow: hidden; touch-action: none; }
 
 .dpad {
   grid-area: dpad; justify-self: center; align-self: center;
-  width: 148px; height: 148px; margin: 8px; position: relative; border-radius: 50%;
+  width: 148px; height: 148px; margin: 8px 8px calc(8px + var(--lift)); position: relative; border-radius: 50%;
   background: radial-gradient(circle, #20282b 0 22%, #2a3236 23% 100%);
 }
 .dpad i { position: absolute; width: 0; height: 0; border: 12px solid transparent; opacity: .55; }
@@ -161,13 +162,13 @@ body.playing { overflow: hidden; touch-action: none; }
   background: #2a3236; color: #cfd8d3; border: 1px solid #3b464b; border-radius: 999px;
   padding: 10px 14px; font: inherit; font-size: 11px; letter-spacing: .05em; min-height: 40px; touch-action: none;
 }
-.ab { grid-area: ab; justify-self: center; align-self: center; position: relative; width: 148px; height: 120px; margin: 8px; }
+.ab { grid-area: ab; justify-self: center; align-self: center; position: relative; width: 184px; height: 152px; margin: 8px 8px calc(8px + var(--lift)); }
 .rbtn {
-  position: absolute; width: 64px; height: 64px; border-radius: 50%;
-  background: #7a2f46; color: #fff; border: 2px solid #9b4560; font: inherit; font-size: 20px; font-weight: 700; touch-action: none;
+  position: absolute; width: 88px; height: 88px; border-radius: 50%;
+  background: #7a2f46; color: #fff; border: 2px solid #9b4560; font: inherit; font-size: 26px; font-weight: 700; touch-action: none;
 }
-.rbtn[data-btn="b"] { left: 4px; bottom: 6px; }
-.rbtn[data-btn="a"] { right: 4px; top: 6px; }
+.rbtn[data-btn="b"] { left: 2px; bottom: 4px; }
+.rbtn[data-btn="a"] { right: 2px; top: 4px; }
 .sbtn.on, .rbtn.on { filter: brightness(1.6); transform: scale(.96); }
 .sbtn, .rbtn, .pbtn { -webkit-tap-highlight-color: transparent; }
 
