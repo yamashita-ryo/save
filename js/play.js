@@ -8,11 +8,14 @@ import { AudioOut } from './audio.js';
 import { Input } from './input.js';
 import { advance } from './rtc.js';
 import { SaveSync } from './savesync.js';
+import { LinkPanel } from './linkui.js';
 
 // 実機のフレーム周期: 70224クロック / 4194304Hz = 約16.7427ms（約59.7275Hz）
 const FRAME_MS = (70224 / 4194304) * 1000;
 const FF_SPEED = 3;      // 早送りの倍率
 const MAX_CATCHUP = 8;   // 1回の描画で進める最大フレーム数
+const LINK_TIMEOUT_MS = 4000; // 通信の返事がこれ以上来なければ、0xFFを受け取ったことにして再開する
+const KICK_FRAMES = 4;   // 通信の返事が届いた瞬間に、遅れを取り戻すため進める最大フレーム数
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,6 +37,10 @@ export class Player {
     this.fpsCount = 0; this.fpsAt = 0;
     this.loop = this.loop.bind(this);
     this.wired = false;
+    this.panelOpen = false; // 通信パネルを開いている間はゲームを止める
+    this.dirty = false;     // 描画していない完成フレームがある
+    this.waitSince = 0;     // 通信の返事を待ち始めた時刻
+    this.link = new LinkPanel(this);
     this.onVisibility = () => {
       if (document.hidden) { this.sync?.flushNow(); this.pause(); } else this.resume();
     };
@@ -50,6 +57,7 @@ export class Player {
     window.addEventListener('pagehide', this.onPageHide);
     $('play-ff').addEventListener('click', () => this.setFast(!this.fast));
     $('play-sound').addEventListener('click', () => this.enableSound());
+    $('play-link').addEventListener('click', () => this.link.show());
     this.input.attachTouch($('play'));
     // 連続タップ（ダブルタップ）やピンチで画面が拡大されるのを止める（iOS Safari / ホーム画面アプリ）。
     // touch-action のCSSに加えて、iOS固有のgesture系イベントと、300ms以内の2回目のタッチ終了も抑止する。
@@ -182,7 +190,7 @@ export class Player {
 
   // --- ループ ---
   resume() {
-    if (!this.gb || this.raf || document.hidden) return;
+    if (!this.gb || this.raf || document.hidden || this.panelOpen) return;
     this.last = null; this.acc = 0; this.fpsAt = 0; this.fpsCount = 0;
     this.raf = requestAnimationFrame(this.loop);
     this.audio.resume().then(() => this.updateSoundButton());
@@ -197,6 +205,28 @@ export class Player {
     this.updateSoundButton();
   }
 
+  // 通信パネルの開閉（開いている間はゲームを止める。画面の消灯は防ぐ）
+  pauseForPanel(on) {
+    this.panelOpen = on;
+    if (on) { this.pause(); this.requestWakeLock(); } else this.resume();
+  }
+  notify(msg) { this.setStatus(msg, 'warn'); setTimeout(() => { if ($('play-status').textContent === msg) this.setStatus(''); }, 5000); }
+
+  // 通信の返事が届いたとき（js/netlink.js から）: 次の描画を待たずに、溜まっている時間の分だけ進める。
+  // 1バイトごとに描画1回分（最大16ms）待つと、交換に何倍も時間がかかるため。
+  kick() {
+    const gb = this.gb;
+    if (!gb || !this.raf) return;
+    this.waitSince = 0;
+    let n = 0;
+    while (this.acc >= FRAME_MS && n < KICK_FRAMES) {
+      if (!gb.runFrame()) break;
+      this.acc -= FRAME_MS; n++;
+      this.pumpAudio();
+    }
+    if (n) { this.dirty = true; this.fpsCount += n; }
+  }
+
   loop(ts) {
     this.raf = requestAnimationFrame(this.loop);
     if (this.last === null) { this.last = ts; return; }
@@ -208,17 +238,26 @@ export class Player {
     this.input.pollGamepad();
     this.sync?.poll(ts);
     gb.setButtons(this.input.mask);
-    let n = 0;
+    let n = 0, stalled = false;
     while (this.acc >= FRAME_MS && n < MAX_CATCHUP) {
-      gb.runFrame();
+      if (!gb.runFrame()) { stalled = true; break; } // 通信の返事待ち
       this.acc -= FRAME_MS;
       n++;
       this.pumpAudio();
     }
-    if (this.acc > FRAME_MS * 2) this.acc = FRAME_MS; // 処理が追いつかないときは遅れを溜めない
-    if (n) {
+    if (stalled) {
+      // 返事待ちの間の時間は取っておき、返事が来たら kick() で進める（上限あり）
+      if (this.acc > FRAME_MS * MAX_CATCHUP) this.acc = FRAME_MS * MAX_CATCHUP;
+      if (!this.waitSince) this.waitSince = ts;
+      else if (ts - this.waitSince > LINK_TIMEOUT_MS) { gb.linkAbort(); this.waitSince = 0; }
+    } else {
+      this.waitSince = 0;
+      if (this.acc > FRAME_MS * 2) this.acc = FRAME_MS; // 処理が追いつかないときは遅れを溜めない
+    }
+    this.fpsCount += n;
+    if (n || this.dirty) {
       this.ctx.putImageData(this.img, 0, 0);
-      this.fpsCount += n;
+      this.dirty = false;
     }
     if (!this.fpsAt) this.fpsAt = ts;
     if (ts - this.fpsAt >= 1000) {
@@ -261,6 +300,8 @@ export class Player {
     }
     this.opened = false;
     this.closing = false;
+    this.link.shutdown();
+    this.panelOpen = false;
     this.input.detach();
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.gb = null; this.img = null; this.game = null; this.sync = null; this.saveErr = false;

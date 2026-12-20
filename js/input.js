@@ -36,7 +36,10 @@ export class Input {
 
   // --- キーボード ---
   attachKeyboard() {
+    // 入力欄（通信パネルのコード欄など）での文字入力は、ゲームの操作として扱わない
+    const typing = (e) => !!e.target?.closest?.('input, textarea, select');
     const down = (e) => {
+      if (typing(e)) return;
       if (e.repeat) { if (KEYS[e.code] || e.code === 'Space') e.preventDefault(); return; }
       if (e.code === 'Space') { e.preventDefault(); this.onToggleFast?.(); return; }
       if (e.code === 'Escape') { this.onEscape?.(); return; }
@@ -47,7 +50,7 @@ export class Input {
       this.recalcKeys();
     };
     const up = (e) => {
-      if (!KEYS[e.code]) return;
+      if (typing(e) || !KEYS[e.code]) return;
       e.preventDefault();
       this.keysDown.delete(e.code);
       this.recalcKeys();
