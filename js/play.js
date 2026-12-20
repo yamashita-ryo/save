@@ -29,6 +29,7 @@ export class Player {
     this.last = null;
     this.acc = 0;
     this.fast = false;
+    this.muted = false;
     this.opened = false;
     this.abuf = new Float32Array(4096 * 2);
     this.wakeLock = null;
@@ -168,16 +169,24 @@ export class Player {
     }
   }
 
+  // 音ボタン: 鳴っていればミュートの切り替え、鳴っていない（未起動・ブラウザに止められた）ときは起動する
   enableSound() {
+    if (this.audioOk && this.audio.running) {
+      this.muted = !this.muted;
+      if (this.muted) this.audio.clear(); // 溜まっている分を捨てて、すぐ無音にする
+      this.updateSoundButton();
+      return;
+    }
     this.audio.start().then(() => {
       if (this.gb) this.gb.setAudioRate(this.audio.sampleRate);
       this.audioOk = true;
+      this.muted = false;
       this.updateSoundButton();
     }, (e) => this.setStatus(`音を出せません: ${e.message}`, 'warn'));
   }
   updateSoundButton() {
     const b = $('play-sound');
-    const on = this.audioOk && this.audio.running;
+    const on = this.audioOk && !this.muted && this.audio.running;
     b.textContent = on ? '音 ON' : '音 OFF';
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
@@ -201,9 +210,8 @@ export class Player {
   pause() {
     if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
     this.input.resetAll();
-    this.audio.suspend();
+    this.audio.suspend().then(() => this.updateSoundButton());
     this.releaseWakeLock();
-    this.updateSoundButton();
   }
 
   // 通信パネルの開閉（開いている間はゲームを止める。画面の消灯は防ぐ）
@@ -272,7 +280,7 @@ export class Player {
     for (;;) {
       const f = this.gb.drainAudio(this.abuf);
       if (!f) break;
-      if (!this.fast && this.audioOk) this.audio.push(this.abuf, f);
+      if (!this.fast && this.audioOk && !this.muted) this.audio.push(this.abuf, f);
       if (f < this.abuf.length >> 1) break;
     }
   }
