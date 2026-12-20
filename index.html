@@ -52,6 +52,7 @@
       <span id="play-title" class="ptitle"></span>
       <span id="play-saved" class="pfps"></span>
       <span id="play-fps" class="pfps" aria-hidden="true"></span>
+      <button id="play-link" class="pbtn" type="button" aria-pressed="false">通信</button>
       <button id="play-ff" class="pbtn" type="button" aria-pressed="false">早送り</button>
       <button id="play-sound" class="pbtn" type="button" aria-pressed="false">音</button>
     </div>
@@ -65,6 +66,42 @@
     <div class="ab">
       <button type="button" class="rbtn" data-btn="b">B</button>
       <button type="button" class="rbtn" data-btn="a">A</button>
+    </div>
+  </div>
+
+  <div id="link" class="link-dlg hidden" role="dialog" aria-label="通信">
+    <div class="link-box">
+      <div class="link-head">
+        <b>通信（同じWi-Fiの2台）</b>
+        <button id="link-close" class="pbtn" type="button">閉じる</button>
+      </div>
+      <p id="link-state" class="link-state" role="status"></p>
+      <div id="link-menu" class="link-row">
+        <button id="link-host" class="pbtn on" type="button">部屋を作る</button>
+        <button id="link-join" class="pbtn" type="button">部屋に入る</button>
+      </div>
+      <section id="link-show" class="link-sec hidden">
+        <p id="link-show-msg" class="link-msg"></p>
+        <canvas id="link-qr" class="link-qr" aria-label="接続用のQRコード"></canvas>
+        <div class="link-row">
+          <button id="link-copy" class="pbtn" type="button">コードをコピー</button>
+          <button id="link-share" class="pbtn" type="button">共有</button>
+        </div>
+        <details><summary>コードを文字で表示</summary><textarea id="link-code" rows="4" readonly></textarea></details>
+      </section>
+      <section id="link-read" class="link-sec hidden">
+        <p id="link-read-msg" class="link-msg"></p>
+        <video id="link-video" class="link-video hidden" playsinline muted></video>
+        <div class="link-row">
+          <button id="link-scan" class="pbtn" type="button">カメラで読み取る</button>
+          <button id="link-paste" class="pbtn" type="button">貼り付け</button>
+        </div>
+        <textarea id="link-input" rows="3" placeholder="相手のコードをここに貼り付け" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <button id="link-go" class="pbtn on" type="button">接続する</button>
+      </section>
+      <button id="link-cut" class="pbtn hidden" type="button">切断する</button>
+      <p class="link-note">2台とも同じWi-Fiにつないでください。サーバーは使わず、2台が直接つながります。
+        通信中は2台ともこの画面を開いたままにしてください（ホーム画面に戻ったり画面を消したりすると切れます）。</p>
     </div>
   </div>
 

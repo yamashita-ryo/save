@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 let failed = 0;
-for (const f of ['test', 'core', 'savesync', 'sw', 'emu', 'acid2']) {
+for (const f of ['test', 'core', 'link', 'savesync', 'sw', 'emu', 'acid2']) {
   console.log(`\n=== ${f}.mjs ===`);
   const r = spawnSync(process.execPath, [path.join(dir, `${f}.mjs`)], { stdio: 'inherit' });
   if (r.status !== 0) { failed++; console.log(`>>> ${f}.mjs は失敗しました`); }

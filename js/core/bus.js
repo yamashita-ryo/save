@@ -9,6 +9,10 @@ import { PPU } from './ppu.js';
 import { APU } from './apu.js';
 
 const TAC_BIT = [1 << 9, 1 << 3, 1 << 5, 1 << 7]; // TACの周波数選択とDIVの対応ビット
+export const LINK_CLK = 1; // 親→子: 送ったバイト
+export const LINK_ACK = 2; // 子→親: 入れ替わりに返すバイト
+// 子の準備前にクロックが来たとき、準備を待つ長さ（CPUクロック。約1フレーム。実機には無い猶予で、遅延を吸収するため）
+const LINK_HOLD_CYCLES = 70224;
 
 export class Bus {
   constructor(rom, sram, { model = 'cgb', rtc = null, now = Date.now } = {}) {
@@ -62,8 +66,15 @@ export class Bus {
     this.sb = 0;
     this.sc = 0x7f;
     this.serialCount = 0;
-    this.serialActive = false;
-    this.onSerial = null; // (byte) => void
+    this.serialLen = 4096;  // 1バイトの転送にかかるCPUクロック（内部クロック）
+    this.serialActive = false; // 内部クロックで8bitを送っている途中
+    this.onSerial = null; // (byte) => void（転送開始時。Blarggの出力取得用）
+    // 通信ケーブル（js/core/link.js）。未接続なら link=null で、相手がいないときの動き（0xFFが入る）になる。
+    this.link = null;        // { send(type, byte) }  type: LINK_CLK=親からの1バイト / LINK_ACK=子からの返事
+    this.linkWait = false;   // 親として送り終え、子の返事を待っている（この間CPUは止まる）
+    this.linkYield = false;  // 両方が親になった（衝突）とき、こちらが先に引く側か（2台のうち片方だけtrue）
+    this.linkHold = -1;      // 子として受け取ったが、まだ受信準備（SC=0x80）ができていないバイト
+    this.linkHoldAge = 0;
 
     this.cycles = 0; // 経過M-cycle（デバッグ用）
     this.bootIo();
@@ -102,12 +113,16 @@ export class Bus {
     // --- シリアル（内部クロック: 8bit x 512クロック = 4096クロック。倍速でもCPU側のクロックで進む） ---
     if (this.serialActive) {
       this.serialCount += 4;
-      if (this.serialCount >= 4096) {
+      if (this.serialCount >= this.serialLen) {
         this.serialActive = false;
-        this.sb = 0xff; // 接続相手がいないので1が入ってくる
-        this.sc &= 0x7f;
-        this.iflag |= 8;
+        if (this.link) { this.linkWait = true; this.link.send(LINK_CLK, this.sb); } // 返事まで止まる（linkRecv）
+        else this.serialDone(0xff); // 接続相手がいないので1が入ってくる
       }
+    }
+    if (this.linkHold >= 0 && (this.linkHoldAge += 4) >= LINK_HOLD_CYCLES) {
+      // 子の準備ができないまま時間が過ぎた: 相手には0xFFを返す（実機で準備前にクロックが来た場合の近似）
+      this.linkHold = -1;
+      this.link?.send(LINK_ACK, 0xff);
     }
     // --- OAM DMA ---
     if (this.dmaActive) {
@@ -120,6 +135,56 @@ export class Bus {
     // --- 他の周辺機器 ---
     this.ppu.tick(this.doubleSpeed ? 2 : 4);
     this.apu.pending += this.doubleSpeed ? 2 : 4; // 合成はsync()でまとめて行う
+  }
+
+  // 1バイトの転送が終わった: 受け取った値をSBに入れ、SCのbit7を下ろし、シリアル割り込みを要求する
+  serialDone(v) {
+    this.sb = v & 0xff;
+    this.sc &= 0x7f;
+    this.iflag |= 8;
+  }
+
+  // --- 通信ケーブル ---
+  // 方式: 親（内部クロック）が8bitを送り終えた時点で、相手と1バイトを交換する（ビット単位では同期しない）。
+  // ネット越しでは返事が届くまで親のCPUを止める（GameBoy.runFrameがlinkWaitで中断する）。
+  linkConnect(link, yieldOnCollision = false) {
+    this.linkDisconnect(); this.link = link; this.linkYield = !!yieldOnCollision;
+  }
+  linkDisconnect() {
+    this.link = null;
+    this.linkHold = -1;
+    if (this.linkWait) { this.linkWait = false; this.serialDone(0xff); }
+  }
+  // 返事を待ちきれないとき（相手が応答しない）: 0xFFを受け取ったことにして再開する
+  linkAbort() { if (this.linkWait) { this.linkWait = false; this.serialDone(0xff); } }
+
+  linkRecv(type, b) {
+    if (!this.link) return;
+    if (type === LINK_ACK) {
+      if (this.linkWait) { this.linkWait = false; this.serialDone(b); }
+      return;
+    }
+    // 相手が親としてクロックを出してきた
+    if (this.serialActive || this.linkWait) {
+      // こちらも親として転送中（衝突）。実機では2台とも親になると、どちらにも子がいない状態になる。
+      // ポケモンなどは「親を試す→だめなら子になって待つ」を繰り返すので、2台が同じ周期で試していると
+      // （遅延があると特に、両方が同じだけ返事を待って同時に再開するため）毎回衝突してつながらない。
+      // そこで2台のうち片方（linkYield。ネット越しではゲスト側）だけは、相手のクロックを
+      // 「子の準備前に来たクロック」として保留する。こちらの送信には相手（ホスト）が0xFFを返すので、
+      // ゲームは子になってSC=0x80を書き、その時点で保留したバイトと交換される（相手が親、こちらが子）。
+      // 引かない側（ホスト）は、相手に0xFFを返す（子がいないのと同じ）。
+      // （以前は引く側を即座に子とみなしていたが、子の返す値が「親として送るつもりの値」になり、
+      //   ポケモン金銀では両方が自分を親と判断してつながらなかった）
+      if (!this.linkYield) { this.link.send(LINK_ACK, 0xff); return; }
+    } else if ((this.sc & 0x81) === 0x80) { // 子として受信準備済み
+      const out = this.sb;
+      this.serialDone(b);
+      this.link.send(LINK_ACK, out);
+      return;
+    }
+    // 準備前: しばらく待つ（SCに0x80が書かれたら交換。LINK_HOLD_CYCLES過ぎたら0xFFを返す）
+    if (this.linkHold >= 0) this.link.send(LINK_ACK, 0xff);
+    this.linkHold = b; this.linkHoldAge = 0;
   }
 
   timerSignal() { return (this.tac & 4) !== 0 && (this.div & TAC_BIT[this.tac & 3]) !== 0; }
@@ -239,7 +304,7 @@ export class Bus {
     if (a === 0xff00) return 0xc0 | this.p1sel | this.joyCompute();
     switch (a) {
       case 0xff01: return this.sb;
-      case 0xff02: return this.sc | 0x7e; // DMGは未使用ビットが1。CGBのbit1(高速クロック)はM2以降で検討
+      case 0xff02: return this.sc | (this.cgb ? 0x7c : 0x7e); // 未使用ビットは1。CGBではbit1(高速クロック)が読める
       case 0xff04: return this.div >> 8;
       case 0xff05: return this.tima;
       case 0xff06: return this.tma;
@@ -267,7 +332,19 @@ export class Bus {
       case 0xff01: this.sb = v; return;
       case 0xff02:
         this.sc = v;
-        if (v & 0x80 && v & 1) { this.serialActive = true; this.serialCount = 0; if (this.onSerial) this.onSerial(this.sb); }
+        if (v & 0x80 && v & 1) {
+          // 内部クロックで開始。CGBのbit1=1は高速（262144Hz、通常の32倍）
+          if (this.linkHold >= 0) { this.linkHold = -1; this.link?.send(LINK_ACK, 0xff); } // 待たせていた相手には0xFF
+          this.serialActive = true; this.serialCount = 0;
+          this.serialLen = this.cgb && v & 2 ? 128 : 4096;
+          if (this.onSerial) this.onSerial(this.sb);
+        } else if (v & 0x80 && this.linkHold >= 0) {
+          // 子として準備できた: 待たせていたバイトと交換する
+          const b = this.linkHold, out = this.sb;
+          this.linkHold = -1;
+          this.serialDone(b);
+          this.link?.send(LINK_ACK, out);
+        }
         return;
       case 0xff04: { // DIV書き込みでシステムカウンタ全体をリセット（立ち下がりでTIMAが進むことがある）
         const old = this.timerSignal();
