@@ -36,12 +36,36 @@ export class GameBoy {
   }
 
   // 次のVBlank開始（=1フレーム分の描画完了）まで進める。LCD消灯中は1フレーム分のサイクルで区切る。
+  // 通信ケーブルで相手の返事を待っている間は、命令の区切りで止めてfalseを返す（続きは次の呼び出しで進む）。
   runFrame() {
     const bus = this.bus, ppu = bus.ppu;
     const limit = bus.cycles + (FRAME_CYCLES >> 2) * (bus.doubleSpeed ? 2 : 1) * 2;
     ppu.frameDone = false;
-    while (!ppu.frameDone && bus.cycles < limit) this.cpu.step();
+    while (!ppu.frameDone && bus.cycles < limit) {
+      if (bus.linkWait) return false;
+      this.cpu.step();
+    }
+    return true;
   }
+
+  // M-cycleで数えてn進める（2台を交互に少しずつ動かす用）。返事待ちで止まったらfalse
+  runCycles(n) {
+    const bus = this.bus, end = bus.cycles + n;
+    while (bus.cycles < end) {
+      if (bus.linkWait) return false;
+      this.cpu.step();
+    }
+    return true;
+  }
+
+  // --- 通信ケーブル（js/core/link.js） ---
+  // link.send(type, byte) で相手へ送り、相手から届いたものは linkRecv(type, byte) で渡す。
+  // winner: 両方が同時に親になったときに優先される側（2台のうち片方だけtrueにする）
+  connectLink(link, { winner = false } = {}) { this.bus.linkConnect(link, winner); }
+  disconnectLink() { this.bus.linkDisconnect(); }
+  linkRecv(type, byte) { this.bus.linkRecv(type, byte); }
+  linkAbort() { this.bus.linkAbort(); }
+  get linkWaiting() { return this.bus.linkWait; }
 
   // 生成済みの音声を out（Float32Array、L,R交互）へ取り出し、書いたフレーム数を返す
   drainAudio(out) { return this.bus.apu.drain(out); }
