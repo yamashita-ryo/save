@@ -60,8 +60,8 @@ export class GameBoy {
 
   // --- 通信ケーブル（js/core/link.js） ---
   // link.send(type, byte) で相手へ送り、相手から届いたものは linkRecv(type, byte) で渡す。
-  // winner: 両方が同時に親になったときに優先される側（2台のうち片方だけtrueにする）
-  connectLink(link, { winner = false } = {}) { this.bus.linkConnect(link, winner); }
+  // yieldOnCollision: 両方が同時に親になったとき先に引く側（2台のうち片方だけtrueにする。ネット越しではゲスト側）
+  connectLink(link, { yieldOnCollision = false } = {}) { this.bus.linkConnect(link, yieldOnCollision); }
   disconnectLink() { this.bus.linkDisconnect(); }
   linkRecv(type, byte) { this.bus.linkRecv(type, byte); }
   linkAbort() { this.bus.linkAbort(); }

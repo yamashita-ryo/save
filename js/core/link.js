@@ -7,8 +7,8 @@
 export { LINK_CLK, LINK_ACK } from './bus.js';
 
 export function connectLocal(a, b) {
-  a.connectLink({ send: (t, v) => b.linkRecv(t, v) }, { winner: true });
-  b.connectLink({ send: (t, v) => a.linkRecv(t, v) }, { winner: false });
+  a.connectLink({ send: (t, v) => b.linkRecv(t, v) });
+  b.connectLink({ send: (t, v) => a.linkRecv(t, v) }, { yieldOnCollision: true });
 }
 
 // 2台をおよそ n M-cycle ずつ進める（1回の区切りは1走査線=114 M-cycle）。

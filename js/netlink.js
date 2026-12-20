@@ -217,7 +217,7 @@ export class NetLink {
         buf[0] = t; buf[1] = v;
         dc.send(buf);
       },
-    }, { winner: this.isHost });
+    }, { yieldOnCollision: !this.isHost });
   }
 
   drop() {

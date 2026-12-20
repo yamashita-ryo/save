@@ -71,8 +71,8 @@ export class Bus {
     this.onSerial = null; // (byte) => void（転送開始時。Blarggの出力取得用）
     // 通信ケーブル（js/core/link.js）。未接続なら link=null で、相手がいないときの動き（0xFFが入る）になる。
     this.link = null;        // { send(type, byte) }  type: LINK_CLK=親からの1バイト / LINK_ACK=子からの返事
-    this.linkWinner = false; // 両方が同時に親になったとき、こちらを親として扱うか（ホスト側）
     this.linkWait = false;   // 親として送り終え、子の返事を待っている（この間CPUは止まる）
+    this.linkYield = false;  // 両方が親になった（衝突）とき、こちらが先に引く側か（2台のうち片方だけtrue）
     this.linkHold = -1;      // 子として受け取ったが、まだ受信準備（SC=0x80）ができていないバイト
     this.linkHoldAge = 0;
 
@@ -147,7 +147,9 @@ export class Bus {
   // --- 通信ケーブル ---
   // 方式: 親（内部クロック）が8bitを送り終えた時点で、相手と1バイトを交換する（ビット単位では同期しない）。
   // ネット越しでは返事が届くまで親のCPUを止める（GameBoy.runFrameがlinkWaitで中断する）。
-  linkConnect(link, winner) { this.linkDisconnect(); this.link = link; this.linkWinner = !!winner; }
+  linkConnect(link, yieldOnCollision = false) {
+    this.linkDisconnect(); this.link = link; this.linkYield = !!yieldOnCollision;
+  }
   linkDisconnect() {
     this.link = null;
     this.linkHold = -1;
@@ -164,16 +166,17 @@ export class Bus {
     }
     // 相手が親としてクロックを出してきた
     if (this.serialActive || this.linkWait) {
-      // こちらも親として転送中（衝突）。実機では両方がクロックを出すと正しく通信できない。
-      // ここではホスト側を親とみなす: ホストは相手の送信を捨て、相手側は子として受けたことにする。
-      if (this.linkWinner) return;
-      this.serialActive = false; this.linkWait = false;
-      const out = this.sb;
-      this.serialDone(b);
-      this.link.send(LINK_ACK, out);
-      return;
-    }
-    if ((this.sc & 0x81) === 0x80) { // 子として受信準備済み
+      // こちらも親として転送中（衝突）。実機では2台とも親になると、どちらにも子がいない状態になる。
+      // ポケモンなどは「親を試す→だめなら子になって待つ」を繰り返すので、2台が同じ周期で試していると
+      // （遅延があると特に、両方が同じだけ返事を待って同時に再開するため）毎回衝突してつながらない。
+      // そこで2台のうち片方（linkYield。ネット越しではゲスト側）だけは、相手のクロックを
+      // 「子の準備前に来たクロック」として保留する。こちらの送信には相手（ホスト）が0xFFを返すので、
+      // ゲームは子になってSC=0x80を書き、その時点で保留したバイトと交換される（相手が親、こちらが子）。
+      // 引かない側（ホスト）は、相手に0xFFを返す（子がいないのと同じ）。
+      // （以前は引く側を即座に子とみなしていたが、子の返す値が「親として送るつもりの値」になり、
+      //   ポケモン金銀では両方が自分を親と判断してつながらなかった）
+      if (!this.linkYield) { this.link.send(LINK_ACK, 0xff); return; }
+    } else if ((this.sc & 0x81) === 0x80) { // 子として受信準備済み
       const out = this.sb;
       this.serialDone(b);
       this.link.send(LINK_ACK, out);

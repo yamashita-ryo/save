@@ -62,13 +62,14 @@ t('ローカル接続: 子が親（ホスト側）の場合も交換できる', 
   eq(hex(recv(a)), hex(dataB)); eq(hex(recv(b)), hex(dataA));
 });
 
-t('両方が親（衝突）: ホスト側を親として交換が成立する', () => {
+t('両方が親（衝突）: 子がいないのと同じく、両方とも0xFFを受け取る', () => {
   const a = new GameBoy({ rom: serialRom(0x81, dataA) });
   const b = new GameBoy({ rom: serialRom(0x81, dataB) });
   connectLocal(a, b);
   runPair(a, b, 17556 * 10);
   eq(finished(a) && finished(b), true, '両方終了');
-  eq(hex(recv(a)), hex(dataB)); eq(hex(recv(b)), hex(dataA));
+  const ff = hex(new Uint8Array(16).fill(0xff));
+  eq(hex(recv(a)), ff); eq(hex(recv(b)), ff);
 });
 
 t('相手が受信準備をしない: 待った後に0xFFを受け取って進む', () => {
@@ -81,11 +82,11 @@ t('相手が受信準備をしない: 待った後に0xFFを受け取って進�
 });
 
 // ネット越しを模擬: 送ったものは delay 回の区切り（1区切り=1走査線）の後に届く
-function delayedPair(a, b, delay, { winnerA = true } = {}) {
+function delayedPair(a, b, delay, { yieldB = true } = {}) {
   const q = [];
   let now = 0;
-  a.connectLink({ send: (ty, v) => q.push({ at: now + delay, to: b, ty, v }) }, { winner: winnerA });
-  b.connectLink({ send: (ty, v) => q.push({ at: now + delay, to: a, ty, v }) }, { winner: !winnerA });
+  a.connectLink({ send: (ty, v) => q.push({ at: now + delay, to: b, ty, v }) });
+  b.connectLink({ send: (ty, v) => q.push({ at: now + delay, to: a, ty, v }) }, { yieldOnCollision: yieldB });
   let waited = 0;
   return {
     run(slices) {
@@ -111,20 +112,92 @@ for (const delay of [1, 30, 300]) {
   });
 }
 
-for (const winnerA of [true, false]) {
-  t(`遅延あり・両方が親（ホスト=${winnerA ? 'A' : 'B'}）: 交換が成立する`, () => {
-    const a = new GameBoy({ rom: serialRom(0x81, dataA) });
-    const b = new GameBoy({ rom: serialRom(0x81, dataB) });
-    const p = delayedPair(a, b, 40, { winnerA });
-    p.run(154 * 200);
-    eq(finished(a) && finished(b), true, '両方終了');
-    eq(hex(recv(a)), hex(dataB)); eq(hex(recv(b)), hex(dataA));
+t('遅延あり・両方が親: 返事待ちで止まらず、両方とも0xFFを受け取る', () => {
+  const a = new GameBoy({ rom: serialRom(0x81, dataA) });
+  const b = new GameBoy({ rom: serialRom(0x81, dataB) });
+  const p = delayedPair(a, b, 40);
+  p.run(154 * 200);
+  eq(finished(a) && finished(b), true, '両方終了');
+  const ff = hex(new Uint8Array(16).fill(0xff));
+  eq(hex(recv(a)), ff); eq(hex(recv(b)), ff);
+});
+
+// ポケモン金銀と同じつなぎ方: 「親として1を送る→2が返れば親」「だめなら子として2を用意し、
+// 約1.6フレーム待って1が届けば子」を繰り返す。決まった役割（1=親, 2=子）を0xC000に書く。
+function handshakeRom() {
+  const rom = new Uint8Array(0x8000);
+  rom.set([0x00, 0xc3, 0x50, 0x01], 0x100);
+  rom[0x143] = 0x80;
+  rom.set([
+    0xf3,                                     // 0150 di
+    0x3e, 0x01, 0xe0, 0x01, 0x3e, 0x81, 0xe0, 0x02, // 0151 親として1を送る
+    0xf0, 0x02, 0xcb, 0x7f, 0x20, 0xfa,       // 0159 終わるまで待つ
+    0xf0, 0x01, 0xfe, 0x02, 0x28, 0x22,       // 015F 2が返れば親(0187)
+    0x3e, 0x02, 0xe0, 0x01, 0x3e, 0x80, 0xe0, 0x02, // 0165 子として2を用意
+    0x01, 0x00, 0x08,                         // 016D ld bc,0800
+    0xf0, 0x02, 0xcb, 0x7f, 0x28, 0x07,       // 0170 届いたら 017D へ
+    0x0b, 0x78, 0xb1, 0x20, 0xf5,             // 0176 bcが0になるまで待つ
+    0x18, 0xd4,                               // 017B 最初から
+    0xf0, 0x01, 0xfe, 0x01, 0x20, 0xce,       // 017D 1でなければ最初から
+    0x3e, 0x02, 0x18, 0x02,                   // 0183 子
+    0x3e, 0x01,                               // 0187 親
+    0xea, 0x00, 0xc0, 0x18, 0xfe,             // 0189 書いて止まる
+  ], 0x150);
+  return rom;
+}
+const role = (gb) => gb.bus.wram[0];
+
+t('つなぎ方の交互試行（ローカル・同じタイミング）: 親と子が決まる', () => {
+  const a = new GameBoy({ rom: handshakeRom() }), b = new GameBoy({ rom: handshakeRom() });
+  connectLocal(a, b);
+  runPair(a, b, 17556 * 60);
+  eq([role(a), role(b)].sort().join(), '1,2', '役割');
+});
+for (const delay of [1, 92, 300]) {
+  t(`つなぎ方の交互試行（遅延${delay}走査線・同じタイミング）: 衝突し続けず親と子が決まる`, () => {
+    const a = new GameBoy({ rom: handshakeRom() }), b = new GameBoy({ rom: handshakeRom() });
+    const p = delayedPair(a, b, delay);
+    p.run(154 * 120);
+    eq([role(a), role(b)].sort().join(), '1,2', '役割');
   });
 }
+t('（比較）引く側がいないと、遅延ありでは同じタイミングで衝突し続ける', () => {
+  const a = new GameBoy({ rom: handshakeRom() }), b = new GameBoy({ rom: handshakeRom() });
+  const p = delayedPair(a, b, 92, { yieldB: false });
+  p.run(154 * 120);
+  eq(role(a), 0, 'Aは決まらない'); eq(role(b), 0, 'Bは決まらない');
+});
+
+t('衝突で引く側: 相手のクロックを保留し、自分の送信が0xFFで終わって子になった時点で交換する', () => {
+  const b = new GameBoy({ rom: serialRom(0x81, dataB, { idle: true }) });
+  const sent = [];
+  b.connectLink({ send: (ty, v) => sent.push([ty, v]) }, { yieldOnCollision: true });
+  const bus = b.bus;
+  bus.write(0xff01, 0x01); bus.write(0xff02, 0x81);   // 親として1を送る
+  while (!b.linkWaiting) bus.tick();
+  b.linkRecv(LINK_CLK, 0x01);                          // 相手も親（衝突）→ 保留
+  eq(sent.filter(([ty]) => ty === LINK_ACK).length, 0, 'まだ返事しない');
+  b.linkRecv(LINK_ACK, 0xff);                          // こちらの送信は0xFFで終わる
+  eq(bus.sb, 0xff); eq(b.linkWaiting, false);
+  bus.write(0xff01, 0x02); bus.write(0xff02, 0x80);   // ゲームが子になる
+  eq(bus.sb, 0x01, '相手の1を受け取る');
+  const ack = sent.find(([ty]) => ty === LINK_ACK);
+  eq(ack[1], 0x02, '相手には子として用意した2を返す');
+});
+
+t('衝突で引かない側（ホスト）: 相手のクロックには0xFFを返す', () => {
+  const a = new GameBoy({ rom: serialRom(0x81, dataA, { idle: true }) });
+  const sent = [];
+  a.connectLink({ send: (ty, v) => sent.push([ty, v]) });
+  a.bus.write(0xff01, 0x01); a.bus.write(0xff02, 0x81);
+  while (!a.linkWaiting) a.bus.tick();
+  a.linkRecv(LINK_CLK, 0x01);
+  eq(sent[1][0], LINK_ACK); eq(sent[1][1], 0xff); eq(a.linkWaiting, true, '自分の返事は待ち続ける');
+});
 
 t('返事待ちのまま切断すると、0xFFを受け取って再開する', () => {
   const a = new GameBoy({ rom: serialRom(0x81, dataA) });
-  a.connectLink({ send: () => {} }, { winner: true }); // 返事をしない相手
+  a.connectLink({ send: () => {} }); // 返事をしない相手
   a.runFrame();
   eq(a.linkWaiting, true, '待っている');
   const pc = a.cpu.pc;
@@ -139,7 +212,7 @@ t('返事待ちのまま切断すると、0xFFを受け取って再開する', (
 t('linkAbort: 返事待ちを0xFFで打ち切る（接続は残る）', () => {
   const a = new GameBoy({ rom: serialRom(0x81, dataA) });
   const sent = [];
-  a.connectLink({ send: (ty, v) => sent.push([ty, v]) }, { winner: true });
+  a.connectLink({ send: (ty, v) => sent.push([ty, v]) });
   a.runFrame();
   eq(a.linkWaiting, true);
   a.linkAbort();
