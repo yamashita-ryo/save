@@ -204,7 +204,10 @@ export class LinkPanel {
     this.updateButton();
     if (!this.wired) return;
     const peer = this.net.peer?.title ? `（相手: ${this.net.peer.title}）` : '';
-    $('link-cut').classList.toggle('hidden', s !== 'open');
+    // 参加側は相手が返事コードを読み取るまで制限時間なしで待つので、途中でやめられるようにする
+    const waiting = s === 'answering';
+    $('link-cut').classList.toggle('hidden', s !== 'open' && !waiting);
+    $('link-cut').textContent = waiting ? 'やめる' : '切断する';
     if (s === 'open') {
       this.stopScan();
       $('link-menu').classList.add('hidden');

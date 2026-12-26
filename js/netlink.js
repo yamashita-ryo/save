@@ -153,7 +153,7 @@ export class NetLink {
     await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
     await pc.setLocalDescription(await pc.createAnswer());
     await waitGathering(pc);
-    this.armTimeout();
+    // ここでは制限時間を始めない。相手が返事コードを読み取る（貼り付ける）までの時間は人の操作次第なので、待ち続ける
     return encodeSignal('answer', pc.localDescription.sdp);
   }
 
