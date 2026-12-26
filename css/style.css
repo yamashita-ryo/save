@@ -144,6 +144,15 @@ body.playing { overflow: hidden; touch-action: none; }
   padding: 8px 12px; font: inherit; font-size: 13px; min-height: 40px;
 }
 .pbtn[aria-pressed="true"], .pbtn.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+/* 上部バーは常に1行にする（折り返すと高さが変わり、ゲーム画面の大きさも変わってしまう） */
+.play-bar .pbtn { flex: none; white-space: nowrap; }
+@media (max-width: 520px) {
+  .play-bar { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .play-bar .pbtn { padding-left: 8px; padding-right: 8px; }
+  /* 保存時刻は「保存」と時刻の2段（ボタンの高さに収まる）。fpsは省く */
+  #play-saved { width: min-content; white-space: normal; line-height: 1.3; }
+  #play-fps { display: none; }
+}
 .play-status { grid-area: status; margin: 0 10px 6px; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: #2a3236; }
 .play-status.warn { background: #4a3a14; color: #ffd98a; }
 .play-status.error { background: #4d1f1c; color: #ffb4ab; }
