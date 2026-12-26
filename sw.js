@@ -2,7 +2,7 @@
 // セーブやROMはIndexedDBにあり、ここでは扱わない。
 // オフライン用の保存先。ファイルを足したら ASSETS に追加し、CACHE のバージョンを上げること。
 
-const CACHE = 'gbc-save-v4';
+const CACHE = 'gbc-save-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,9 @@ const ASSETS = [
   './js/netlink.js',
   './js/linkui.js',
   './js/qr.js',
+  './js/scan.js',
+  './js/vendor/jsQR.js',
+  './js/vendor/jsQR-LICENSE.txt',
   './js/core/gameboy.js',
   './js/core/bus.js',
   './js/core/cpu.js',

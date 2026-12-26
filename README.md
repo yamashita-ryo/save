@@ -109,8 +109,8 @@ gb.getSram() / gb.getRtc()   // getRtc()は実時間まで進めた js/rtc.js �
 3. もう片方（ゲスト）が「部屋に入る」→ そのコードを読み取る（カメラ、または「コードをコピー」「共有」で送って貼り付け）→ 返事コードが出る
 4. ホストが返事コードを読み取る → 「つながりました」と出たら、ゲーム内でポケモンセンター2階のコーナーへ
 
-- カメラでの読み取りは、BarcodeDetectorがあるブラウザ（Android Chromeなど）だけです。iPhoneのSafariには無いため、
-  iPhone側はAirDropやメッセージでコードを送ってもらい、貼り付けてください
+- カメラでの読み取りは、ブラウザがBarcodeDetectorを持っていればそれを使い、無ければ（iPhoneのSafariなど）同梱の
+  jsQRを使います。カメラを使えないときは、AirDropやメッセージでコードを送ってもらい、貼り付けてください
 - 通信中は2台ともプレイ画面を開いたままにしてください。ホーム画面に戻る・画面を消すと切れます
 - 相手のゲームのセーブは送受信しません。それぞれの端末のセーブが、ゲームの通信の結果として普通に書き換わります
   （交換前のセーブは、プレイを始めたときに履歴へ退避されています）
@@ -126,7 +126,8 @@ gb.getSram() / gb.getRtc()   // getRtc()は実時間まで進めた js/rtc.js �
 - 返事が4秒来なければ0xFFを受け取ったことにして再開します。返事待ちの間の時間は取っておき、返事が届いた瞬間に進めます
 - 接続コード（`js/netlink.js`）: SDPから ice-ufrag/pwd・fingerprint・setup・host候補だけを取り出してJSONにし、
   deflate-raw＋base64urlにしたもの（約300文字）。受け取った側で最小限のSDPに組み立て直します
-- QRコード（`js/qr.js`）: 自前の生成（バイトモード、誤り訂正M）。読み取りはブラウザのBarcodeDetector
+- QRコード（`js/qr.js`）: 自前の生成（バイトモード、誤り訂正M）。読み取り（`js/scan.js`）はブラウザのBarcodeDetector、
+  無い端末では同梱の [jsQR](https://github.com/cozmo/jsQR) 1.4.0（`js/vendor/`、Apache-2.0）
 - 2台を同じ実行環境で直接つなぐ `connectLocal()`（`js/core/link.js`）もあり、テストで使っています
 
 ## 操作

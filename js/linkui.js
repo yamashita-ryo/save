@@ -1,14 +1,15 @@
 // プレイ画面の「通信」パネル: 2台のスマホを同じWi-Fiでつなぐ（js/netlink.js）。
 // 流れ: ホストが「部屋を作る」→ 接続コード（QR）を見せる → ゲストが読み取って返事コード（QR）を見せる
 //      → ホストが返事コードを読み取る → つながる。
-// QRの読み取りはBarcodeDetector（Android Chromeなど）があればカメラで行う。無い端末（iPhoneのSafari等）は
+// QRはカメラで読み取る（js/scan.js）。カメラを使えないときは
 // コピー＆貼り付け（共有シート、AirDropやメッセージ）でコードを渡す。
 
 import { NetLink } from './netlink.js';
 import { makeQr, drawQr } from './qr.js';
+import { makeQrReader } from './scan.js';
 
 const $ = (id) => document.getElementById(id);
-const canScan = () => 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+const canScan = () => !!navigator.mediaDevices?.getUserMedia;
 
 export class LinkPanel {
   // player: play.js の Player（pauseForPanel / resumeFromPanel / kick / gb を使う）
@@ -164,10 +165,10 @@ export class LinkPanel {
     } catch { this.setMsg('貼り付けできませんでした。入力欄を長押しして貼り付けてください', 'warn'); }
   }
 
-  // --- カメラでQRを読む（BarcodeDetectorのある端末だけ） ---
+  // --- カメラでQRを読む ---
   async startScan() {
     try {
-      const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const read = await makeQrReader();
       this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       const v = $('link-video');
       v.srcObject = this.stream;
@@ -177,9 +178,8 @@ export class LinkPanel {
       const tick = async () => {
         if (!this.stream) return;
         try {
-          const found = await det.detect(v);
-          const hit = found.find((f) => f.rawValue?.startsWith('GBL1'));
-          if (hit) { $('link-input').value = hit.rawValue; this.stopScan(); this.submit(); return; }
+          const hit = (await read(v)).find((s) => s?.startsWith('GBL1'));
+          if (hit) { $('link-input').value = hit; this.stopScan(); this.submit(); return; }
         } catch { /* 次のフレームで再試行 */ }
         this.scanTimer = setTimeout(tick, 200);
       };
