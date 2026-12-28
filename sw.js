@@ -2,7 +2,7 @@
 // セーブやROMはIndexedDBにあり、ここでは扱わない。
 // オフライン用の保存先。ファイルを足したら ASSETS に追加し、CACHE のバージョンを上げること。
 
-const CACHE = 'gbc-save-v5';
+const CACHE = 'gbc-save-v6';
 const ASSETS = [
   './',
   './index.html',
