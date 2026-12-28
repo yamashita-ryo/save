@@ -13,6 +13,10 @@ export const LINK_CLK = 1; // 親→子: 送ったバイト
 export const LINK_ACK = 2; // 子→親: 入れ替わりに返すバイト
 // 子の準備前にクロックが来たとき、準備を待つ長さ（CPUクロック。約1フレーム。実機には無い猶予で、遅延を吸収するため）
 const LINK_HOLD_CYCLES = 70224;
+// 子が次のバイトを受け取るまでに、前の転送の完了から最低限あける長さ（CPUクロック。通常速度の1バイト分）。
+// 実機の親は1バイトごとに間をあけるので、子のゲームは割り込みの処理を終えてから次を受け取る。ここでは返事を待つ間
+// 親のCPUが止まるだけで子は進まないため、この間隔がないと子が前のバイトを処理する前に次が届き、取りこぼす
+const LINK_GAP_CYCLES = 4096;
 
 export class Bus {
   constructor(rom, sram, { model = 'cgb', rtc = null, now = Date.now } = {}) {
@@ -75,6 +79,7 @@ export class Bus {
     this.linkYield = false;  // 両方が親になった（衝突）とき、こちらが先に引く側か（2台のうち片方だけtrue）
     this.linkHold = -1;      // 子として受け取ったが、まだ受信準備（SC=0x80）ができていないバイト
     this.linkHoldAge = 0;
+    this.linkIdle = LINK_GAP_CYCLES; // 前の転送の完了からたったCPUクロック（LINK_GAP_CYCLESで頭打ち）
 
     this.cycles = 0; // 経過M-cycle（デバッグ用）
     this.bootIo();
@@ -119,10 +124,14 @@ export class Bus {
         else this.serialDone(0xff); // 接続相手がいないので1が入ってくる
       }
     }
-    if (this.linkHold >= 0 && (this.linkHoldAge += 4) >= LINK_HOLD_CYCLES) {
-      // 子の準備ができないまま時間が過ぎた: 相手には0xFFを返す（実機で準備前にクロックが来た場合の近似）
-      this.linkHold = -1;
-      this.link?.send(LINK_ACK, 0xff);
+    if (this.linkIdle < LINK_GAP_CYCLES) this.linkIdle += 4;
+    if (this.linkHold >= 0) {
+      if (this.linkReady()) this.linkDeliver();
+      else if ((this.sc & 0x81) !== 0x80 && (this.linkHoldAge += 4) >= LINK_HOLD_CYCLES) {
+        // 子の準備ができないまま時間が過ぎた: 相手には0xFFを返す（実機で準備前にクロックが来た場合の近似）
+        this.linkHold = -1;
+        this.link?.send(LINK_ACK, 0xff);
+      }
     }
     // --- OAM DMA ---
     if (this.dmaActive) {
@@ -142,6 +151,17 @@ export class Bus {
     this.sb = v & 0xff;
     this.sc &= 0x7f;
     this.iflag |= 8;
+    this.linkIdle = 0;
+  }
+
+  // 子として次のバイトを受け取れる: 受信準備（SC=0x80）ができていて、前の転送から間隔があいている
+  linkReady() { return (this.sc & 0x81) === 0x80 && this.linkIdle >= LINK_GAP_CYCLES; }
+  // 保留しているバイトと、こちらのSBを交換する
+  linkDeliver() {
+    const b = this.linkHold, out = this.sb;
+    this.linkHold = -1;
+    this.serialDone(b);
+    this.link?.send(LINK_ACK, out);
   }
 
   // --- 通信ケーブル ---
@@ -176,15 +196,12 @@ export class Bus {
       // （以前は引く側を即座に子とみなしていたが、子の返す値が「親として送るつもりの値」になり、
       //   ポケモン金銀では両方が自分を親と判断してつながらなかった）
       if (!this.linkYield) { this.link.send(LINK_ACK, 0xff); return; }
-    } else if ((this.sc & 0x81) === 0x80) { // 子として受信準備済み
-      const out = this.sb;
-      this.serialDone(b);
-      this.link.send(LINK_ACK, out);
-      return;
     }
-    // 準備前: しばらく待つ（SCに0x80が書かれたら交換。LINK_HOLD_CYCLES過ぎたら0xFFを返す）
+    // 子として受け取る。準備前か、前の転送の直後なら保留し、tick() で交換する
     if (this.linkHold >= 0) this.link.send(LINK_ACK, 0xff);
     this.linkHold = b; this.linkHoldAge = 0;
+    // 衝突で引く側は、こちらの送信が終わる（SCのbit7が下りる）までは交換されない
+    if (this.linkReady()) this.linkDeliver();
   }
 
   timerSignal() { return (this.tac & 4) !== 0 && (this.div & TAC_BIT[this.tac & 3]) !== 0; }
@@ -338,12 +355,8 @@ export class Bus {
           this.serialActive = true; this.serialCount = 0;
           this.serialLen = this.cgb && v & 2 ? 128 : 4096;
           if (this.onSerial) this.onSerial(this.sb);
-        } else if (v & 0x80 && this.linkHold >= 0) {
-          // 子として準備できた: 待たせていたバイトと交換する
-          const b = this.linkHold, out = this.sb;
-          this.linkHold = -1;
-          this.serialDone(b);
-          this.link?.send(LINK_ACK, out);
+        } else if (this.linkHold >= 0 && this.linkReady()) {
+          this.linkDeliver(); // 子として準備できた: 待たせていたバイトと交換する
         }
         return;
       case 0xff04: { // DIV書き込みでシステムカウンタ全体をリセット（立ち下がりでTIMAが進むことがある）

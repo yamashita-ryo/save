@@ -180,6 +180,7 @@ t('衝突で引く側: 相手のクロックを保留し、自分の送信が0xF
   b.linkRecv(LINK_ACK, 0xff);                          // こちらの送信は0xFFで終わる
   eq(bus.sb, 0xff); eq(b.linkWaiting, false);
   bus.write(0xff01, 0x02); bus.write(0xff02, 0x80);   // ゲームが子になる
+  for (let i = 0; i < 1024; i++) bus.tick();           // 前の転送から間隔があくと交換される
   eq(bus.sb, 0x01, '相手の1を受け取る');
   const ack = sent.find(([ty]) => ty === LINK_ACK);
   eq(ack[1], 0x02, '相手には子として用意した2を返す');
@@ -239,6 +240,25 @@ t('子: 準備前に来たクロックは、SC=0x80が書かれた時点で交�
   eq(sent.length, 0, 'まだ返事しない');
   b.bus.write(0xff01, 0x66); b.bus.write(0xff02, 0x80);
   eq(b.bus.sb, 0x44); eq(sent.length, 1); eq(sent[0][1], 0x66);
+});
+
+t('子: 続けて届いたバイトは、前の転送から1バイト分の間隔があくまで受け取らない', () => {
+  const b = new GameBoy({ rom: serialRom(0x80, dataB, { idle: true }) });
+  const sent = [];
+  b.connectLink({ send: (ty, v) => sent.push([ty, v]) });
+  const bus = b.bus;
+  bus.write(0xff01, 0x11); bus.write(0xff02, 0x80);
+  b.linkRecv(LINK_CLK, 0x21);
+  eq(bus.sb, 0x21, '1バイト目はすぐ受け取る');
+  b.linkRecv(LINK_CLK, 0x22);                        // 子が動く前に、次のバイトが届く
+  bus.write(0xff01, 0x12); bus.write(0xff02, 0x80); // 割り込み処理が次の受信を準備する
+  eq(bus.sb, 0x12, '準備した直後にはまだ受け取らない');
+  eq(sent.length, 1, 'まだ返事しない');
+  let n = 0;
+  while (bus.sc & 0x80 && n < 5000) { bus.tick(); n++; }
+  eq(bus.sb, 0x22, '間隔があいたら受け取る');
+  eq(n, 1024, '間隔（M-cycle）');
+  eq(sent.length, 2); eq(sent[1][1], 0x12, '準備した値を返す');
 });
 
 t('CGBの高速クロック（SCのbit1）は通常の32倍で終わり、bit1が読める', () => {
